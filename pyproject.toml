@@ -18,7 +18,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8,<10", "ruff>=0.17,<0.18", "playwright>=1.49,<2"]
+dev = ["pytest>=8,<10", "ruff>=0.17,<0.18", "playwright>=1.49,<2", "httpx2>=0.1"]
 
 [project.scripts]
 change-guard = "change_guard.iface.cli:main"
