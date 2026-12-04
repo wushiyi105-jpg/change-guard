@@ -10,7 +10,9 @@
   </div>
   <div class="docket-actions">
     <span class="risk big {{ review.risk }}">{{ review.risk|upper }}</span>
-    <a class="btn ghost" href="/reviews/{{ review.id }}/export">导出 Markdown</a>
+    <a class="btn" href="/reviews/{{ review.id }}/export">导出报告（默认 {{ 'JSON' if prefs.export_format == 'json' else 'Markdown' }}）</a>
+    <a class="btn ghost" href="/reviews/{{ review.id }}/export?format=markdown">Markdown</a>
+    <a class="btn ghost" href="/reviews/{{ review.id }}/export?format=json">JSON</a>
   </div>
 </section>
 

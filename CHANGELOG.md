@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.2 — 2026-12-04
+
+- Gate every task model request on a fresh saved-config snapshot: non-empty Key, matching version/fingerprint, and one atomic budget reservation in the same checked update. Deleting or replacing a Key stops all following requests.
+- Package templates, static assets and Alembic migrations under `change_guard/resources`; declare package data and add a wheel-install smoke test outside the checkout.
+- Make the configured export format real: JSON and Markdown responses with correct content type, filename and report-signature fields; explicit query format overrides the default.
+- Move runtime review/task CRUD and CAS operations onto SQLAlchemy 2 connections/transactions while keeping Alembic for schema changes and the existing atomic guards.
+- Mark budget/step-limited results as partial and stopped; remove the unavailable direct-resume promise, expose `partial`/`resumable` in the state API and keep the new-task path explicit.
+
 ## 0.2.1 — 2026-12-04
 
 - Make AI call reservation, lease renewal and finalisation atomic against expired owners and the cancel window; cancellation now writes the terminal state immediately.

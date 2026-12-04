@@ -3,6 +3,8 @@
 {% block head_extra %}{% if task.status in ['queued', 'running'] %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
 {% block content %}
 {% set labels = {'awaiting_confirmation': '待确认', 'queued': '排队中', 'running': '调用中', 'succeeded': '已完成', 'failed': '失败', 'cancelled': '已取消', 'interrupted': '已中断'} %}
+{% set is_partial = task.status == 'succeeded' and task.result and task.result.partial %}
+{% set task_label = '部分完成' if is_partial else labels.get(task.status, task.status) %}
 <section class="docket-head">
   <div>
     <p class="kicker">AI REVIEW / {{ task.id|upper }}</p>
@@ -10,7 +12,7 @@
     <p class="mono muted">{{ review.base_sha[:12] }} → {{ review.head_sha[:12] }} · {{ task.model }} · Key ••••{{ task.key_last4 }}</p>
   </div>
   <div class="docket-actions">
-    <span class="status-pill {{ task.status }}">{{ labels.get(task.status, task.status) }}</span>
+    <span class="status-pill {{ task.status }}">{{ task_label }}</span>
     <a class="btn ghost" href="/reviews/{{ review.id }}">回卷宗</a>
   </div>
 </section>
@@ -36,6 +38,7 @@
       <dt>允许工具</dt><dd class="mono">{{ task.scope.tools|join(' · ') }}</dd>
       <dt>配置指纹</dt><dd class="mono">{{ task.config_fingerprint[:16] }}</dd>
       <dt>创建</dt><dd class="mono">{{ task.created_at }}</dd>
+      {% if task.scope.continued_from %}<dt>来源任务</dt><dd class="mono"><a href="/reviews/{{ review.id }}/ai/tasks/{{ task.scope.continued_from }}">{{ task.scope.continued_from }}</a></dd>{% endif %}
     </dl>
   </div>
   <div class="task-actions">
@@ -55,6 +58,7 @@
     </form>
     {% endif %}
     <form method="post" action="/reviews/{{ review.id }}/ai/preview">
+      {% if is_partial %}<input type="hidden" name="source_task_id" value="{{ task.id }}">{% endif %}
       <button class="btn ghost" type="submit">重新生成预览</button>
     </form>
   </div>
@@ -71,7 +75,7 @@
 
 {% if task.result %}
 <section class="ai-output">
-  {% if task.result.partial %}<div class="alert page-alert"><b>部分完成：</b>模型调用预算或工具步数已到上限，下面保留已完成的判断、解释、生成与观察；可直接恢复或重新预览继续。</div>{% endif %}
+  {% if task.result.partial %}<div class="alert page-alert"><b>部分完成：</b>模型调用预算或工具步数已到上限。当前任务已停止，不能直接恢复；需要继续时，请重新生成预览并确认创建新任务。下面保留已完成判断、解释、生成与观察，旧任务仍可查看{% if task.scope.continued_from %}，来源任务 <a href="/reviews/{{ review.id }}/ai/tasks/{{ task.scope.continued_from }}">{{ task.scope.continued_from }}</a>{% endif %}。</div>{% endif %}
   <div class="section-head"><h2>判断</h2><span>{{ task.result.judgments|length }} 条</span></div>
   <div class="ai-grid">
     {% for item in task.result.judgments %}

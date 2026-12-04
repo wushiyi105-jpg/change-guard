@@ -1,9 +1,19 @@
 from __future__ import annotations
 
+import json
+
 from fastapi.testclient import TestClient
 
 from change_guard.iface.web import create_app
+from change_guard.paths import MIGRATIONS_DIR, STATIC_DIR, TEMPLATES_DIR
 from conftest import make_repo
+
+
+def test_ui_and_migration_assets_are_packaged():
+    assert (TEMPLATES_DIR / "landing.html").is_file()
+    assert (STATIC_DIR / "app.css").is_file()
+    assert (MIGRATIONS_DIR / "env.py").is_file()
+    assert (MIGRATIONS_DIR / "versions" / "0003_checkpoint.py").is_file()
 
 
 def test_profile_and_general_settings_survive_restart(tmp_path):
@@ -53,6 +63,38 @@ def test_delete_key_blocks_preview_until_key_is_restored(tmp_path):
         assert "Key 已删除" in deleted.text
         config = app.state.store.get_ai_config(with_secret=True)
         assert config["key_ciphertext"] == ""
+
+
+def test_default_export_honours_format_and_report_signature(tmp_path):
+    db = tmp_path / "web.db"
+    repo, base, head = make_repo(tmp_path)
+    app = create_app(db_path=str(db))
+    with TestClient(app) as client:
+        created = client.post("/reviews", data={
+            "repo_path": str(repo), "base_ref": base, "head_ref": head, "title": "导出设置",
+        }, follow_redirects=False)
+        assert created.status_code == 303
+        review_id = created.headers["location"].rsplit("/", 1)[-1]
+        client.post("/profile", data={"display_name": "罗总", "role": "发布复核"})
+        client.post("/general", data={"export_format": "json", "default_base_ref": "main"})
+
+    restarted = create_app(db_path=str(db))
+    with TestClient(restarted) as client:
+        exported = client.get(f"/reviews/{review_id}/export")
+        assert exported.status_code == 200
+        assert exported.headers["content-type"].startswith("application/json")
+        assert exported.headers["content-disposition"].endswith(f'{review_id}.json"')
+        payload = json.loads(exported.text)
+        assert payload["review"]["id"] == review_id
+        assert payload["signature"]["report_display_name"] == "罗总"
+        assert payload["signature"]["project_author"]["name"] == "小米"
+
+        markdown = client.get(f"/reviews/{review_id}/export?format=markdown")
+        assert markdown.status_code == 200
+        assert markdown.headers["content-type"].startswith("text/markdown")
+        assert markdown.headers["content-disposition"].endswith(f'{review_id}.md"')
+        assert "报告署名：罗总（发布复核）" in markdown.text
+        assert "项目作者：小米 · @wushiyi105-jpg · 17612850106" in markdown.text
 
 
 def test_web_create_detail_check_and_export(tmp_path):

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "change-guard"
-version = "0.2.1"
+version = "0.2.2"
 description = "Evidence-first impact review for local code changes"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -29,6 +29,15 @@ change-guard-web = "change_guard.iface.web:main"
 
 [tool.setuptools.packages.find]
 include = ["change_guard*"]
+
+[tool.setuptools.package-data]
+change_guard = [
+  "resources/templates/*.html",
+  "resources/static/*",
+  "resources/migrations/*.py",
+  "resources/migrations/*.mako",
+  "resources/migrations/versions/*.py",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

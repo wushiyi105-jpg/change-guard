@@ -43,6 +43,32 @@ jobs:
           uv run --locked --extra dev alembic upgrade head
           uv run --locked --extra dev alembic downgrade base
           uv run --locked --extra dev alembic upgrade head
+      - name: Build and start the wheel outside the checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv build --wheel
+          python -m venv "$RUNNER_TEMP/cg-wheel"
+          uv pip install --python "$RUNNER_TEMP/cg-wheel/bin/python" dist/*.whl
+          mkdir -p "$RUNNER_TEMP/cg-empty"
+          cd "$RUNNER_TEMP/cg-empty"
+          CHANGE_GUARD_DB="$PWD/data/change-guard.db" \
+          CHANGE_GUARD_SECRET="$PWD/data/secret.key" \
+          CHANGE_GUARD_PORT=8056 \
+          "$RUNNER_TEMP/cg-wheel/bin/change-guard-web" > server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          ready=0
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8056/ > /dev/null; then ready=1; break; fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then cat server.log; exit 1; fi
+          for path in / /profile /general /ai; do
+            curl -fsS "http://127.0.0.1:8056$path" > /dev/null
+          done
+          test -f "$PWD/data/change-guard.db"
+          test -f "$PWD/data/secret.key"
       - name: Start the real web entrypoint and check health
         env:
           CHANGE_GUARD_DB: artifacts/web.db

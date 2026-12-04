@@ -142,6 +142,77 @@ def test_resume_rejects_task_after_config_change(tmp_path, fake_model):
         assert "旧任务不能恢复" in resumed.text
 
 
+def test_key_deletion_mid_run_stops_all_following_requests(tmp_path, fake_model):
+    fake_model.delay_first = 1.2
+    app = create_app(db_path=str(tmp_path / "ai.db"), secret_path=str(tmp_path / "secret.key"))
+    with TestClient(app) as client:
+        save_config(client, fake_model.base_url)
+        review_url = setup_review(client, tmp_path)
+        task_url = preview_and_confirm(client, review_url)
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            state = client.get(f"{task_url}/state").json()
+            if state["status"] == "running" and state["calls_used"] == 1:
+                break
+            time.sleep(0.05)
+        else:
+            raise AssertionError("task never entered running with a reserved call")
+        deleted = client.post("/ai/delete-key", follow_redirects=False)
+        assert deleted.status_code == 303
+        task = wait_task(client, f"{task_url}/state", {"failed", "cancelled"})
+        assert task["status"] == "failed", task
+        assert task["calls_used"] == 1
+        assert len(fake_model.requests) == 1
+        assert "后续请求已停止" in task["error"]
+
+
+def test_config_swap_mid_run_rejects_old_task_without_second_request(tmp_path, fake_model):
+    fake_model.delay_first = 1.2
+    app = create_app(db_path=str(tmp_path / "ai.db"), secret_path=str(tmp_path / "secret.key"))
+    with TestClient(app) as client:
+        save_config(client, fake_model.base_url, key="sk-old-1234")
+        review_url = setup_review(client, tmp_path)
+        task_url = preview_and_confirm(client, review_url)
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            state = client.get(f"{task_url}/state").json()
+            if state["status"] == "running" and state["calls_used"] == 1:
+                break
+            time.sleep(0.05)
+        else:
+            raise AssertionError("task never entered running with a reserved call")
+        save_config(client, fake_model.base_url, key="sk-new-5678")
+        task = wait_task(client, f"{task_url}/state", {"failed", "cancelled"})
+        assert task["status"] == "failed", task
+        assert task["calls_used"] == 1
+        assert len(fake_model.requests) == 1
+        assert "任务执行中已变化" in task["error"]
+
+
+def test_step_limit_marks_partial_result_without_fake_resume(tmp_path, fake_model):
+    fake_model.first_tool_plan = [{"tool": "read_diff", "args": {"path": "app.py"}}]
+    fake_model.step_actions = [
+        {"action": "tool", "tool": "read_file", "args": {"path": "consumer.py"}, "reason": "继续看调用方"},
+        {"action": "tool", "tool": "read_file", "args": {"path": "caller.py"}, "reason": "继续看另一个调用方"},
+        {"action": "tool", "tool": "read_diff", "args": {"path": "app.py"}, "reason": "仍未完成"},
+    ]
+    app = create_app(db_path=str(tmp_path / "ai.db"), secret_path=str(tmp_path / "secret.key"))
+    with TestClient(app) as client:
+        save_config(client, fake_model.base_url)
+        review_url = setup_review(client, tmp_path)
+        task_url = preview_and_confirm(client, review_url)
+        task = wait_task(client, f"{task_url}/state", {"succeeded", "failed"})
+        assert task["status"] == "succeeded", task
+        assert task["result"]["partial"] is True
+        assert any("步数上限" in item for item in task["result"]["uncertainties"])
+        state = client.get(f"{task_url}/state").json()
+        assert state["partial"] is True
+        assert state["resumable"] is False
+        page = client.get(task_url)
+        assert "部分完成" in page.text
+        assert "恢复任务" not in page.text
+
+
 def test_expired_owner_and_cancel_window_are_atomic(tmp_path):
     store = SQLiteReviewStore(tmp_path / "atomic.db")
     store.init()
@@ -252,4 +323,18 @@ def test_budget_exhaustion_marks_partial_result(tmp_path, fake_model):
         assert task["result"]["partial"] is True
         assert any("预算不足" in item for item in task["result"]["uncertainties"])
         assert task["result"]["tool_observations"]
+        state = client.get(f"{task_url}/state").json()
+        assert state["partial"] is True
+        assert state["resumable"] is False
+        page = client.get(task_url)
+        assert "部分完成" in page.text
+        assert "不能直接恢复" in page.text
+        assert "可直接恢复" not in page.text
+        assert "恢复任务" not in page.text
+        followed = client.post(f"{review_url}/ai/preview", data={"source_task_id": task["id"]},
+                               follow_redirects=False)
+        assert followed.status_code == 303
+        followed_url = followed.headers["location"]
+        assert client.get(f"{followed_url}/state").json()["scope"]["continued_from"] == task["id"]
+        assert "来源任务" in client.get(followed_url).text
 

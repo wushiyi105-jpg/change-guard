@@ -1,27 +1,26 @@
 # Build status
 
-版本：`0.2.1`（定向整改，待同提交 CI）。状态：**0.2.0 的既有 CI 证据仍保留；0.2.1 的 R4/R8/R9 改动仅本地通过，未取得远端同提交 CI，不能写成已验收。**
+版本：`0.2.2`（R8/R9 剩余项整改，待同提交 CI）。状态：**0.2.1 的同提交 run `47352672901` 已三 job success；0.2.2 的代码改动已落地，正式结论只认本次提交的同 SHA 远端 CI，当前不能写成已验收。**
 
-- 0.2.0 提交：`15dc9174155bc64074460e6b6d17eb56cb4136ed`（`codex/initial-build`）
+- 0.2.1 提交：`380c4dba0b9d2e337eb91ea970a968184acf56ff`（`codex/initial-build`）
+- 0.2.1 CI：<https://github.com/wushiyi105-jpg/change-guard/actions/runs/47352672901>，三 job 全绿（含迁移往返与 UI）
+- 0.2.0 提交：`15dc9174155bc64074460e6b6d17eb56cb4136ed`
 - 0.2.0 CI：<https://github.com/wushiyi105-jpg/change-guard/actions/runs/47286283418>，三 job 全绿
-- 0.2.0 测试：Python 3.10 `18 passed`，Python 3.12 `18 passed`，0 失败
-- 核心闭环提交：`238523d562d7738090129a33d0125feacc4f7220`
-- 核心 CI：<https://github.com/wushiyi105-jpg/change-guard/actions/runs/47284393731>，三 job 全绿
-- UI：真实表单创建卷宗、设置模型、预览、确认、两轮模型调用、只读工具、完成与导出在 1280/768/390/360 跑通；14 张截图、`ui-flow.json`、`fake-model.log` 由 CI artifact `change-guard-ui-evidence` 保存
-- CI UI 任务：`rev_43e296baa798` / `ait_dc7a722fe6a4`，状态 `succeeded`，`calls_used=2`，1 条判断、1 次工具观察，导出 1917 bytes
+- UI：真实表单创建卷宗、设置模型、预览、确认、两轮模型调用、只读工具、完成与导出在 1280/768/390/360 跑通；截图与 `ui-flow.json` 由 CI artifact `change-guard-ui-evidence` 保存
 
-## 0.2.1 定向整改（本地通过，待远端 CI）
+## 0.2.2 R8/R9 剩余项（已实现，待同提交 CI）
 
 | 项 | 改动 |
 | --- | --- |
-| R4 原子门禁 | `reserve_ai_call`/`renew_ai_lease` 要求 lease 未过期；`finish_ai_task` 要求 `cancel_requested=0` 且 lease 有效；取消直接原子置终态并清 lease；新增过期 owner/取消窗口测试 |
-| R8 设置与迁移 | 独立 `/profile`、`/general`、`/ai`；个人偏好重启回读；保存配置零 HTTP，只有 `/ai/test` 主动请求；Key 可删除且删除后禁止预览/确认；旧配置任务恢复前比对版本与指纹；SQLAlchemy + Alembic 三个迁移，旧库 stamp 后升级 |
-| R9 工具循环 | 首轮工具失败后，模型可在 3 步内改选只读工具或 finish；首轮与每次观察写 `checkpoint_json`；预算 5 次，预算/步数耗尽写 `partial=true` 与待继续说明；恢复复用检查点 |
-| 测试 | 本地 `26 passed`，Ruff 通过；新增迁移往返、零 HTTP 保存、主动测试、Key 删除、旧配置恢复 409、工具失败改选、预算不足部分完成 |
+| R8a 逐请求门禁 | 每次任务模型请求前重新读取配置快照，要求 Key 非空、版本/指纹与确认值一致，并用同一快照原子预留一次预算；运行中删除或替换 Key，后续请求不再发出 |
+| R8b 安装包资源 | 模板、静态与 Alembic 迁移移到 `change_guard/resources`，声明 package-data；CI 构建 wheel，在源码目录外安装、空目录启动并检查 `/`、`/profile`、`/general`、`/ai` 与数据目录 |
+| R8c 真实导出 | 默认导出读取通用设置；JSON 返回可解析内容与 `application/json`，Markdown 返回 `text/markdown`，文件名/扩展名一致；显式 `?format=` 可覆盖；报告含个人署名与固定项目作者 |
+| R8d 运行期 SQLAlchemy | 评审、偏好、AI 配置/任务 CRUD 与原子 CAS 改用 SQLAlchemy 2 连接/事务；Alembic 继续负责 schema；R4 租约/取消/预算条件保留 |
+| R9a 部分完成口径 | 预算/步数耗尽仍 `succeeded + partial=true`，但页面标签为“部分完成”，明确当前任务已停止、需重新预览并确认新任务；`/state` 返回 `partial` 与 `resumable=false`，不再显示不可用的直接恢复按钮；重新预览会记录 `continued_from` 旧任务来源 |
+| 测试 | 新增删除/替换 Key 中途停止后续请求、JSON/Markdown 默认导出与署名、包内资源、预算/步数两种 partial 及无恢复按钮断言；正式测试在远端 CI 执行 |
 
-- 本地迁移：空库 `upgrade head`、`downgrade base`、`upgrade head`；旧库（无 `alembic_version`、有 `reviews`）stamp `0001_initial` 后升级。
-- 本地真实浏览器（0.2.1）：`rev_7cf51b8aaaaf` / `ait_01569762472f`，`succeeded`，`calls_used=3`，1 条判断、1 次工具观察、1 步工具决策，`partial=false`，导出 1913 bytes；16 张截图（新增 `/profile`、`/general`、`/ai`）。
-- 远端 CI 新增 `Migration upgrade, downgrade and upgrade` step；同提交 run 尚未查询，不能把本地结果写成远端通过。
+- 本地只做 Ruff 与语法编译检查；按复检要求不再用本机 pytest/项目 E2E 作为验收。
+- 本轮不新建 tag/Release，不移动旧 tag，不重开 R1—R7 已关闭项。
 
 ## 已实现
 
@@ -31,15 +30,16 @@
 | Diff | 文件状态、hunk、旧/新行号、增删计数、二进制标记 |
 | 影响链 | 终点提交 Python import 解析、相对/绝对导入、两层反向依赖、最多 80 项 |
 | 规则 | 公开符号移除、签名变化、删除、改名、缺测试、依赖扇出、大变更 |
-| 工作台 | 总览、卷宗列表、新建、三栏详情、检查项切换、Markdown 导出 |
-| 存储 | 本机 SQLite，Alembic 版本化（`0001` 卷宗/AI、`0002` 偏好、`0003` 检查点）；旧库自动 stamp 后升级 |
+| 工作台 | 总览、卷宗列表、新建、三栏详情、检查项切换、默认 Markdown/JSON 报告导出与显式覆盖 |
+| 存储 | 本机 SQLite；运行期 CRUD/CAS 走 SQLAlchemy 2 连接/事务；Alembic 版本化（`0001` 卷宗/AI、`0002` 偏好、`0003` 检查点）；旧库自动 stamp 后升级 |
+| 打包 | `change_guard/resources` 随 wheel 携带模板、静态与迁移；数据/Key 默认写当前工作目录的 `data/` |
 | BYOK | OpenAI-compatible Base URL/Model/Key；Key Fernet 加密存 SQLite；页面只显示末四位；可删除；保存零 HTTP |
 | 发送确认 | 预览只保存发送范围；确认时校验配置版本与指纹；运行前再校验；不一致 409/失败 |
-| AI 任务 | 判断/解释/生成/工具决策；首轮最多 3 个只读工具，之后最多 3 步工具循环；预算 5 次；输出必须 JSON |
+| AI 任务 | 判断/解释/生成/工具决策；首轮最多 3 个只读工具，之后最多 3 步工具循环；每请求配置门禁；预算 5 次；输出必须 JSON |
 | 状态机 | 原子抢占、120 秒 lease、调用预扣（预算 5）、取消原子终态、恢复（最多 3 次尝试）、owner + lease + 取消守卫最终化；`checkpoint_json` 逐步保存 |
-| UI | 模型设置、AI 待确认/运行/完成/失败/取消/中断；1280/768/390/360 四档 |
-| 测试 | 18 项：12 项核心 + 6 项 AI；CI 两个 Python 版本均通过 |
-| CI | 三 job：Python 3.10、3.12、source map/UI；UI job 启 fake model 跑完整流程 |
+| UI | 模型设置、AI 待确认/运行/完成/部分完成/失败/取消/中断；1280/768/390/360 四档 |
+| 测试 | 新增逐请求 Key 撤销/替换、导出格式与署名、wheel 资源、预算/步数 partial 与无恢复按钮断言；正式结果以远端 CI 为准 |
+| CI | 三 job：Python 3.10、3.12、UI；两版均含迁移往返、wheel 源码外启动与真实 web 健康检查 |
 
 ## 本地 AI smoke（不作为验收）
 
@@ -51,9 +51,9 @@
 
 ## 未完成
 
-- 0.2.0 没有 tag/Release/ZIP。
+- 0.2.2 没有 tag/Release/ZIP。
 - 没有真实第三方 Key、真实模型质量、误报/漏报对照或安全审计。
-- 本机不跑项目 pytest；正式测试以 GitHub Actions 为准。
+- 本机不跑项目 pytest/E2E；正式测试以 GitHub Actions 同提交结果为准。
 
 ## 边界
 

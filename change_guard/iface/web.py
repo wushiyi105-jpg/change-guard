@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Form, Request
@@ -17,21 +16,22 @@ from change_guard.adapters.git_cli import GitCLI
 from change_guard.app.ai_review import AIReviewService, config_summary, now_iso
 from change_guard.app.reviews import ReviewService
 from change_guard.domain.errors import DomainError, NotFound
-
-ROOT = Path(__file__).resolve().parents[2]
+from change_guard.paths import DATA_ROOT, STATIC_DIR, TEMPLATES_DIR
 
 
 def create_app(db_path: str | None = None, git: Any = None, secret_path: str | None = None,
                model: Any = None) -> FastAPI:
-    app = FastAPI(title="Change Guard", version="0.2.1")
-    store = SQLiteReviewStore(db_path or os.environ.get("CHANGE_GUARD_DB", str(ROOT / "data" / "change-guard.db")))
+    app = FastAPI(title="Change Guard", version="0.2.2")
+    store = SQLiteReviewStore(db_path or os.environ.get(
+        "CHANGE_GUARD_DB", str(DATA_ROOT / "change-guard.db")))
     store.init()
     store.recover_stale_ai_tasks(now_iso())
     service = ReviewService(git or GitCLI(), store)
-    secrets = SecretBox(secret_path or os.environ.get("CHANGE_GUARD_SECRET", str(ROOT / "data" / "secret.key")))
+    secrets = SecretBox(secret_path or os.environ.get(
+        "CHANGE_GUARD_SECRET", str(DATA_ROOT / "secret.key")))
     ai_service = AIReviewService(store, git or GitCLI(), secrets, model)
-    templates = Jinja2Templates(directory=str(ROOT / "templates"))
-    app.mount("/static", StaticFiles(directory=str(ROOT / "static")), name="static")
+    templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
     app.state.store = store
     app.state.service = service
     app.state.ai_service = ai_service
@@ -157,6 +157,7 @@ def create_app(db_path: str | None = None, git: Any = None, secret_path: str | N
             "review": review, "nav": "reviews",
             "ai_tasks": store.list_ai_tasks(review_id),
             "ai_config": config_summary(store.get_ai_config(with_secret=True)),
+            "prefs": store.get_preferences(),
         })
 
     @app.post("/reviews/{review_id}/check/{index}")
@@ -168,13 +169,25 @@ def create_app(db_path: str | None = None, git: Any = None, secret_path: str | N
         return RedirectResponse(f"/reviews/{review_id}#checklist", status_code=303)
 
     @app.get("/reviews/{review_id}/export")
-    def review_export(review_id: str) -> Response:
+    def review_export(request: Request, review_id: str) -> Response:
         review = store.get(review_id)
         if not review:
             return Response("评审不存在", status_code=404)
-        body = ReviewService.export_markdown(review)
-        return Response(body, media_type="text/markdown",
-                        headers={"Content-Disposition": f'attachment; filename="{review_id}.md"'})
+        prefs = store.get_preferences()
+        requested = request.query_params.get("format", "")
+        export_format = requested if requested in {"markdown", "json"} else prefs["export_format"]
+        display_name = prefs["display_name"]
+        role = prefs["role"]
+        if export_format == "json":
+            body = ReviewService.export_json(review, display_name, role)
+            media_type = "application/json"
+            filename = f"{review_id}.json"
+        else:
+            body = ReviewService.export_markdown(review, display_name, role)
+            media_type = "text/markdown"
+            filename = f"{review_id}.md"
+        return Response(body, media_type=media_type,
+                        headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
     def task_context(review_id: str, task_id: str, error_message: str = "") -> dict | None:
         task = store.get_ai_task(task_id)
@@ -189,9 +202,9 @@ def create_app(db_path: str | None = None, git: Any = None, secret_path: str | N
         }
 
     @app.post("/reviews/{review_id}/ai/preview")
-    def ai_preview(request: Request, review_id: str) -> Response:
+    def ai_preview(request: Request, review_id: str, source_task_id: str = Form("")) -> Response:
         try:
-            task = ai_service.preview(review_id)
+            task = ai_service.preview(review_id, source_task_id or None)
         except DomainError as exc:
             review = store.get(review_id)
             if not review:
@@ -200,6 +213,7 @@ def create_app(db_path: str | None = None, git: Any = None, secret_path: str | N
                 "review": review, "nav": "reviews", "ai_error": str(exc),
                 "ai_tasks": store.list_ai_tasks(review_id),
                 "ai_config": config_summary(store.get_ai_config(with_secret=True)),
+                "prefs": store.get_preferences(),
             }, 422)
         return RedirectResponse(f"/reviews/{review_id}/ai/tasks/{task['id']}", status_code=303)
 
@@ -248,7 +262,15 @@ def create_app(db_path: str | None = None, git: Any = None, secret_path: str | N
         task = store.get_ai_task(task_id)
         if not task or task["review_id"] != review_id:
             return JSONResponse({"error": "任务不存在"}, status_code=404)
-        return JSONResponse(task)
+        payload = dict(task)
+        payload["partial"] = bool(task.get("result") and task["result"].get("partial"))
+        payload["resumable"] = (
+            task["status"] in {"failed", "cancelled", "interrupted"}
+            and int(task["attempts"]) < int(task["max_attempts"])
+            and int(task["calls_used"]) < int(task["budget_calls"])
+            and not ai_service.config_changed(task)
+        )
+        return JSONResponse(payload)
 
 
     @app.get("/help", response_class=HTMLResponse)

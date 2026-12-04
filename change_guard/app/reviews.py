@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import secrets
 from datetime import datetime, timezone
 
@@ -13,6 +14,11 @@ from change_guard.domain.records import ChecklistItem, Review
 from change_guard.ports.boundaries import GitPort, ReviewStorePort
 
 MAX_GRAPH_FILES = 320
+PROJECT_AUTHOR = {
+    "name": "小米",
+    "github": "@wushiyi105-jpg",
+    "phone": "17612850106",
+}
 
 
 class ReviewService:
@@ -75,11 +81,13 @@ class ReviewService:
         return review
 
     @staticmethod
-    def export_markdown(review: dict) -> str:
+    def export_markdown(review: dict, display_name: str = "本机用户",
+                        role: str = "代码复核者") -> str:
         summary = review["summary"]
         lines = [
             f"# {review['title']}",
             "",
+            f"- 报告署名：{display_name}（{role}）",
             f"- 仓库：`{review['repo_path']}`",
             f"- 范围：`{review['base_sha'][:12]}` → `{review['head_sha'][:12]}`",
             f"- 风险：**{review['risk'].upper()}** · {summary['files']} 文件 · +{summary['additions']}/-{summary['deletions']} · {summary['impacts']} 个反向依赖",
@@ -100,5 +108,26 @@ class ReviewService:
         lines += ["", "## 验证清单", ""]
         for item in review["checklist"]:
             lines.append(f"- [{'x' if item['done'] else ' '}] {item['text']}（{item['reason']}）")
-        lines += ["", "---", "由 Change Guard 生成；只分析静态 diff 与提交内 import，不执行目标代码。"]
+        lines += [
+            "",
+            "---",
+            f"报告署名：{display_name}（{role}）",
+            f"项目作者：{PROJECT_AUTHOR['name']} · {PROJECT_AUTHOR['github']} · {PROJECT_AUTHOR['phone']}",
+            "由 Change Guard 生成；只分析静态 diff 与提交内 import，不执行目标代码。",
+        ]
         return "\n".join(lines)
+
+    @staticmethod
+    def export_json(review: dict, display_name: str = "本机用户",
+                    role: str = "代码复核者") -> str:
+        payload = {
+            "export_version": 1,
+            "generated_by": "Change Guard",
+            "signature": {
+                "report_display_name": display_name,
+                "report_role": role,
+                "project_author": PROJECT_AUTHOR,
+            },
+            "review": review,
+        }
+        return json.dumps(payload, ensure_ascii=False, indent=2)
