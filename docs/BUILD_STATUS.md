@@ -2,8 +2,8 @@
 
 版本：`0.1.0`。状态：**确定性核心闭环已通过分支 CI，AI 四能力尚未接入；待最终复验。**
 
-- 当前 HEAD：`e2fe54968bd3d438a1e62f31653e0b93ba5498ad`（`codex/initial-build`）
-- 分支 CI：<https://github.com/wushiyi105-jpg/change-guard/actions/runs/47283848551>，三 job 全绿
+- 核心闭环提交：`238523d562d7738090129a33d0125feacc4f7220`（`codex/initial-build`）
+- 分支 CI：<https://github.com/wushiyi105-jpg/change-guard/actions/runs/47284177255>，三 job 全绿
 - 测试：Python 3.10 `12 passed`，Python 3.12 `12 passed`，0 失败
 - UI：真实表单建卷宗、详情、导出在 1280/768/390/360 跑通；7 张截图与 `ui-flow.json` 由 CI artifact `change-guard-ui-evidence` 保存
 
