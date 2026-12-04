@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}个人 — Change Guard{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div><p class="kicker">LOCAL PROFILE</p><h1>个人</h1><p class="lede">只保存在本机 SQLite，用于导出的署名与默认口径。没有账号、没有多用户权限。</p></div>
+</section>
+<div class="form-wrap">
+  <form method="post" action="/profile" class="sheet-form">
+    {% if saved %}<div class="ok-alert">个人偏好已保存，重启后仍会回读。</div>{% endif %}
+    <label for="display_name">显示名</label>
+    <input id="display_name" name="display_name" value="{{ prefs.display_name }}" maxlength="120" required>
+    <label for="role">复核角色</label>
+    <input id="role" name="role" value="{{ prefs.role }}" maxlength="120">
+    <p class="hint">角色只影响界面说明，不改变规则检查结果。</p>
+    <div class="actions"><button class="btn" type="submit">保存个人偏好</button><a class="btn ghost" href="/general">继续通用设置</a></div>
+  </form>
+  <aside class="side-note">
+    <h3>存储边界</h3>
+    <p>由 Alembic 迁移管理；本机文件 <span class="mono">data/change-guard.db</span>。</p>
+    <p>这里不存 API Key，Key 只在 AI 设置中加密保存。</p>
+  </aside>
+</div>
+{% endblock %}

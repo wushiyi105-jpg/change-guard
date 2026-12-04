@@ -111,7 +111,7 @@
       {% if ai_config.configured %}
       <form method="post" action="/reviews/{{ review.id }}/ai/preview"><button class="btn" type="submit">生成 AI 复核预览</button></form>
       {% else %}
-      <a class="btn" href="/settings">先设置模型</a>
+      <a class="btn" href="/ai">先设置模型</a>
       {% endif %}
     </div>
   </div>

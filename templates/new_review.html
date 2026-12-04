@@ -11,7 +11,7 @@
     <input id="repo_path" name="repo_path" value="{{ repo_path or '' }}" placeholder="D:\work\my-project" required>
     <p class="hint">必须是 Git 仓库根目录；子目录会被拒绝。</p>
     <div class="two">
-      <div><label for="base_ref">起点修订</label><input id="base_ref" name="base_ref" value="{{ base_ref or 'HEAD~1' }}" required></div>
+      <div><label for="base_ref">起点修订</label><input id="base_ref" name="base_ref" value="{{ base_ref or default_base_ref or 'HEAD~1' }}" required></div>
       <div><label for="head_ref">终点修订</label><input id="head_ref" name="head_ref" value="{{ head_ref or 'HEAD' }}" required></div>
     </div>
     <p class="hint">支持分支、tag 或完整/短 SHA；服务端会先解析成完整提交 ID。</p>

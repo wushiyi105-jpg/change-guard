@@ -70,7 +70,9 @@ class Handler(BaseHTTPRequestHandler):
         delay = float(os.environ.get("FAKE_MODEL_DELAY", "0"))
         if delay:
             time.sleep(delay)
-        if "工具已执行" in text:
+        if "有界只读工具循环" in text:
+            content = {"action": "finish", "reason": "已有 diff 观察足够，结束工具阶段"}
+        elif "工具已执行" in text:
             content = FEEDBACK
         else:
             content = json.loads(json.dumps(FIRST, ensure_ascii=False))

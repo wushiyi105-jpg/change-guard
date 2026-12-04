@@ -25,7 +25,8 @@ from change_guard.domain.ports import ModelPort, SecretPort
 
 MAX_CONTEXT = 14_000
 MAX_TOOL_OBSERVATION = 12_000
-BUDGET_CALLS = 2
+BUDGET_CALLS = 5
+MAX_STEPS = 3
 MAX_ATTEMPTS = 3
 LEASE_SECONDS = 120
 
@@ -51,6 +52,17 @@ FEEDBACK_PROMPT = """工具已执行。只根据工具观察补充或修正判�
 }
 仍要引用事实，不能编造运行结果或测试通过。"""
 
+STEP_PROMPT = """你正在一个有界只读工具循环里。根据已有观察决定下一步：继续调用一个只读工具、换一个工具，或结束工具阶段。
+只返回一个 JSON 对象：
+{
+  "action": "tool|finish",
+  "tool": "read_diff|read_file|list_imports",
+  "args": {"path": "相对路径", "start": 1, "end": 40},
+  "reason": "为什么这一步能减少不确定性"
+}
+如果已有观察已足够，action 必须为 finish，不要为了凑步数继续调用。
+工具失败时，可以依据错误换一个允许的只读工具；不得读取范围外文件，不得执行代码或声称运行过测试。"""
+
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -68,9 +80,11 @@ def config_fingerprint(config: dict) -> str:
 
 def config_summary(config: dict | None) -> dict:
     if not config:
-        return {"configured": False}
+        return {"configured": False, "has_key": False}
+    has_key = bool(config.get("key_ciphertext"))
     return {
-        "configured": True,
+        "configured": has_key,
+        "has_key": has_key,
         "base_url": config["base_url"],
         "model": config["model"],
         "key_last4": config["key_last4"],
@@ -228,6 +242,20 @@ def normalize_feedback(content: str) -> dict:
     }
 
 
+def normalize_step(content: str) -> dict:
+    data = _json_object(content)
+    action = str(data.get("action", "")).strip()
+    if action not in {"tool", "finish"}:
+        action = "finish"
+    args = data.get("args") if isinstance(data.get("args"), dict) else {}
+    return {
+        "action": action,
+        "tool": _short(data.get("tool"), 40),
+        "args": args,
+        "reason": _short(data.get("reason"), 500),
+    }
+
+
 def _safe_path(value: Any, allowed: set[str]) -> str:
     path = str(value or "").strip()
     if not path or "\\" in path or path.startswith("/") or ".." in PurePosixPath(path).parts:
@@ -315,20 +343,38 @@ class AIReviewService:
         if api_key:
             ciphertext = self.secrets.encrypt(api_key)
             last4 = api_key[-4:]
-        elif old:
+        elif old and old.get("key_ciphertext"):
             ciphertext, last4 = old["key_ciphertext"], old["key_last4"]
         else:
-            raise ValidationFailure("首次保存必须填写 API Key")
+            raise ValidationFailure("首次保存或删除 Key 后必须重新填写 API Key")
         version = int(old["version"]) + 1 if old else 1
         return self.store.save_ai_config(base_url, model, ciphertext, last4, version, now_iso())
+
+    def delete_key(self) -> dict:
+        old = self.store.get_ai_config(with_secret=True)
+        if not old:
+            raise ValidationFailure("当前没有可删除的模型配置")
+        version = int(old["version"]) + 1
+        return self.store.save_ai_config(old["base_url"], old["model"], "", "", version, now_iso())
+
+    def test_connection(self) -> dict:
+        config = self.store.get_ai_config(with_secret=True)
+        if not config or not config.get("key_ciphertext"):
+            raise ValidationFailure("请先保存 Base URL、Model 和 API Key")
+        api_key = self.secrets.decrypt(config["key_ciphertext"])
+        content = self.model.complete(
+            config["base_url"], api_key, config["model"],
+            [{"role": "user", "content": "只回复 OK，用于连接测试。"}],
+        )
+        return {"ok": True, "sample": _short(content, 120), "endpoint": config_summary(config)["endpoint"]}
 
     def preview(self, review_id: str) -> dict:
         review = self.store.get(review_id)
         if not review:
             raise NotFound("评审不存在")
         config = self.store.get_ai_config(with_secret=True)
-        if not config:
-            raise ValidationFailure("请先在模型设置里保存 Base URL、Model 和 Key")
+        if not config or not config.get("key_ciphertext"):
+            raise ValidationFailure("请先在 AI 设置里保存 Base URL、Model 和 Key")
         fingerprint = config_fingerprint(config)
         scope = build_scope(review)
         task_id = f"ait_{uuid.uuid4().hex[:12]}"
@@ -360,7 +406,7 @@ class AIReviewService:
         if task["status"] != "awaiting_confirmation":
             raise TaskConflict("只有待确认的任务可以发送")
         config = self.store.get_ai_config(with_secret=True)
-        if not config:
+        if not config or not config.get("key_ciphertext"):
             raise TaskConflict("模型配置已被移除，请重新保存并预览")
         fingerprint = config_fingerprint(config)
         if config["version"] != task["config_version"] or fingerprint != task["config_fingerprint"]:
@@ -388,6 +434,8 @@ class AIReviewService:
             raise TaskConflict("已达到最大尝试次数")
         if int(task["calls_used"]) >= int(task["budget_calls"]):
             raise TaskConflict("本次任务的模型调用预算已用完，请重新预览")
+        if self.config_changed(task):
+            raise TaskConflict("模型配置在任务创建后已变化，旧任务不能恢复；请重新预览并确认")
         if not self.store.resume_ai_task(task_id, now_iso()):
             raise TaskConflict("任务状态已变化，请刷新")
         self.start(task_id)
@@ -409,26 +457,71 @@ class AIReviewService:
             review = self.store.get(task["review_id"])
             if not review:
                 raise ValidationFailure("评审已被删除")
+            config = self.store.get_ai_config(with_secret=True)
+            if (not config or not config.get("key_ciphertext") or
+                    config["version"] != task["config_version"] or
+                    config_fingerprint(config) != task["config_fingerprint"]):
+                raise TaskConflict("模型配置在任务创建后已变化，旧配置不再用于发送")
             api_key = self.secrets.decrypt(task["key_ciphertext"])
-            if not self.store.reserve_ai_call(task_id, owner, now_iso(), lease_iso()):
-                raise self._reserve_error(task_id)
-            content = self.model.complete(
-                task["base_url"], api_key, task["model"],
-                [{"role": "system", "content": SYSTEM_PROMPT},
-                 {"role": "user", "content": build_review_context(review)}],
-            )
-            if self._cancelled(task_id):
-                raise TaskCancelled("用户取消")
-            first = normalize_first(content, review)
-            observations = execute_tools(first["tool_plan"], review, self.git)
+            checkpoint = task.get("checkpoint") or {}
+            first = checkpoint.get("first")
+            observations = list(checkpoint.get("observations") or [])
+            steps: list[dict] = []
+            partial: list[str] = []
+
+            if not first:
+                if not self.store.reserve_ai_call(task_id, owner, now_iso(), lease_iso()):
+                    raise self._reserve_error(task_id)
+                content = self.model.complete(
+                    task["base_url"], api_key, task["model"],
+                    [{"role": "system", "content": SYSTEM_PROMPT},
+                     {"role": "user", "content": build_review_context(review)}],
+                )
+                if self._cancelled(task_id):
+                    raise TaskCancelled("用户取消")
+                first = normalize_first(content, review)
+                checkpoint = {"first": first, "observations": []}
+                self.store.save_ai_checkpoint(task_id, owner, checkpoint, now_iso())
+
+            if not observations and first.get("tool_plan"):
+                observations = execute_tools(first["tool_plan"], review, self.git)
+                checkpoint["observations"] = observations
+                self.store.save_ai_checkpoint(task_id, owner, checkpoint, now_iso())
+
+            for _ in range(MAX_STEPS):
+                if not observations:
+                    break
+                if not self.store.reserve_ai_call(task_id, owner, now_iso(), lease_iso()):
+                    partial.append("工具循环预算不足，已保留当前判断与观察，可恢复后继续")
+                    break
+                decision = normalize_step(self.model.complete(
+                    task["base_url"], api_key, task["model"],
+                    [{"role": "system", "content": STEP_PROMPT},
+                     {"role": "user", "content": "首轮结论：\n" + json.dumps(first, ensure_ascii=False)[:9000] +
+                      "\n\n已有工具观察：\n" + json.dumps(observations, ensure_ascii=False)[:12000]}],
+                ))
+                if self._cancelled(task_id):
+                    raise TaskCancelled("用户取消")
+                steps.append(decision)
+                if decision["action"] == "finish":
+                    break
+                observation = execute_tools(
+                    [{"tool": decision["tool"], "args": decision["args"]}], review, self.git)[0]
+                observations.append(observation)
+                checkpoint["observations"] = observations
+                self.store.save_ai_checkpoint(task_id, owner, checkpoint, now_iso())
+
+            if steps and steps[-1]["action"] != "finish" and not partial:
+                partial.append("工具循环达到步数上限，已保留当前判断、观察与未完成方向")
+
             feedback: dict = {"feedback": [], "revised_checklist": [], "uncertainties": []}
             if observations:
                 if not self.store.reserve_ai_call(task_id, owner, now_iso(), lease_iso()):
-                    feedback["uncertainties"] = ["工具结果反馈预算不足，首轮结论仍保留"]
+                    partial.append("工具结果反馈预算不足，首轮结论与逐步观察仍保留")
                 else:
                     second_messages = [
                         {"role": "system", "content": FEEDBACK_PROMPT},
-                        {"role": "user", "content": "首轮结论：\n" + json.dumps(first, ensure_ascii=False)[:12000] +
+                        {"role": "user", "content": "首轮结论：\n" + json.dumps(first, ensure_ascii=False)[:9000] +
                          "\n\n工具观察：\n" + json.dumps(observations, ensure_ascii=False)[:12000]},
                     ]
                     feedback = normalize_feedback(
@@ -444,9 +537,13 @@ class AIReviewService:
                 "suggestions": first["suggestions"],
                 "tool_plan": first["tool_plan"],
                 "tool_observations": observations,
+                "tool_steps": steps,
                 "feedback": feedback.get("feedback", []),
                 "revised_checklist": feedback.get("revised_checklist", []),
-                "uncertainties": first["uncertainties"] + feedback.get("uncertainties", []),
+                "uncertainties": first["uncertainties"] + feedback.get("uncertainties", []) + partial,
+                "partial": bool(partial),
+                "budget_calls": int(task["budget_calls"]),
+                "calls_used": int(self.store.get_ai_task(task_id)["calls_used"]),
             }
             if self._cancelled(task_id):
                 raise TaskCancelled("用户取消")

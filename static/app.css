@@ -31,6 +31,8 @@ h1{font-size:clamp(42px,6.4vw,88px);line-height:.98;letter-spacing:-.045em;margi
 .btn:hover{background:var(--rust);border-color:var(--rust)}
 .btn.ghost{background:transparent;color:var(--ink)}
 .btn.ghost:hover{background:var(--ink);color:var(--white)}
+.btn.danger{background:transparent;color:var(--rust);border-color:var(--rust)}
+.btn.danger:hover{background:var(--rust);color:var(--white)}
 .btn.small{padding:8px 12px}
 .hero-sheet{background:var(--white);border:2px solid var(--ink);padding:18px;box-shadow:10px 10px 0 rgba(28,33,29,.13);transform:rotate(1.2deg);align-self:center;max-width:420px}
 .sheet-head{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10px;letter-spacing:.1em;border-bottom:2px solid var(--ink);padding-bottom:9px}

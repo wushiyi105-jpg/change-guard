@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def create_app(db_path: str | None = None, git: Any = None, secret_path: str | None = None,
                model: Any = None) -> FastAPI:
-    app = FastAPI(title="Change Guard", version="0.2.0")
+    app = FastAPI(title="Change Guard", version="0.2.1")
     store = SQLiteReviewStore(db_path or os.environ.get("CHANGE_GUARD_DB", str(ROOT / "data" / "change-guard.db")))
     store.init()
     store.recover_stale_ai_tasks(now_iso())
@@ -55,30 +55,86 @@ def create_app(db_path: str | None = None, git: Any = None, secret_path: str | N
 
     @app.get("/reviews/new", response_class=HTMLResponse)
     def review_new(request: Request) -> HTMLResponse:
-        return render(request, "new_review.html", {"nav": "new"})
+        return render(request, "new_review.html", {
+            "nav": "new", "default_base_ref": store.get_preferences()["default_base_ref"],
+        })
 
     def settings_context() -> dict:
         return {"config": config_summary(store.get_ai_config(with_secret=True))}
 
-    @app.get("/settings", response_class=HTMLResponse)
-    def settings_page(request: Request) -> HTMLResponse:
-        return render(request, "settings.html", {
-            "nav": "settings", **settings_context(), "saved": request.query_params.get("saved") == "1",
+    @app.get("/profile", response_class=HTMLResponse)
+    def profile_page(request: Request) -> HTMLResponse:
+        return render(request, "profile.html", {
+            "nav": "profile", "prefs": store.get_preferences(),
+            "saved": request.query_params.get("saved") == "1",
         })
 
-    @app.post("/settings", response_class=HTMLResponse)
-    def settings_save(request: Request, base_url: str = Form(""), model: str = Form(""),
-                      api_key: str = Form("")) -> HTMLResponse:
+    @app.post("/profile", response_class=HTMLResponse)
+    def profile_save(request: Request, display_name: str = Form(""),
+                     role: str = Form("")) -> HTMLResponse:
+        store.save_preferences({"display_name": display_name, "role": role}, now_iso())
+        return RedirectResponse("/profile?saved=1", status_code=303)
+
+    @app.get("/general", response_class=HTMLResponse)
+    def general_page(request: Request) -> HTMLResponse:
+        return render(request, "general.html", {
+            "nav": "general", "prefs": store.get_preferences(),
+            "saved": request.query_params.get("saved") == "1",
+        })
+
+    @app.post("/general", response_class=HTMLResponse)
+    def general_save(request: Request, export_format: str = Form("markdown"),
+                     default_base_ref: str = Form("HEAD~1")) -> HTMLResponse:
+        store.save_preferences({
+            "export_format": export_format if export_format in {"markdown", "json"} else "markdown",
+            "default_base_ref": default_base_ref,
+        }, now_iso())
+        return RedirectResponse("/general?saved=1", status_code=303)
+
+    @app.get("/ai", response_class=HTMLResponse)
+    def ai_settings_page(request: Request) -> HTMLResponse:
+        return render(request, "settings.html", {
+            "nav": "ai", **settings_context(),
+            "saved": request.query_params.get("saved"),
+        })
+
+    @app.post("/ai", response_class=HTMLResponse)
+    def ai_settings_save(request: Request, base_url: str = Form(""), model: str = Form(""),
+                         api_key: str = Form("")) -> HTMLResponse:
         try:
             ai_service.save_config(base_url, model, api_key)
         except DomainError as exc:
             return render(request, "settings.html", {
-                "nav": "settings", **settings_context(), "error": str(exc),
+                "nav": "ai", **settings_context(), "error": str(exc),
                 "base_url": base_url, "model": model,
             }, 422)
+        return RedirectResponse("/ai?saved=config", status_code=303)
+
+    @app.post("/ai/delete-key", response_class=HTMLResponse)
+    def ai_settings_delete_key(request: Request) -> Response:
+        try:
+            ai_service.delete_key()
+        except DomainError as exc:
+            return render(request, "settings.html", {
+                "nav": "ai", **settings_context(), "error": str(exc),
+            }, 422)
+        return RedirectResponse("/ai?saved=deleted", status_code=303)
+
+    @app.post("/ai/test", response_class=HTMLResponse)
+    def ai_settings_test(request: Request) -> HTMLResponse:
+        try:
+            test_result = ai_service.test_connection()
+        except DomainError as exc:
+            return render(request, "settings.html", {
+                "nav": "ai", **settings_context(), "test_error": str(exc),
+            }, 502)
         return render(request, "settings.html", {
-            "nav": "settings", **settings_context(), "saved": True,
+            "nav": "ai", **settings_context(), "test_result": test_result,
         })
+
+    @app.get("/settings")
+    def legacy_settings() -> Response:
+        return RedirectResponse("/ai", status_code=307)
 
     @app.post("/reviews")
     def review_create(request: Request, repo_path: str = Form(""), base_ref: str = Form("HEAD~1"),

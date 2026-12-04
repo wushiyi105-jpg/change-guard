@@ -1,23 +1,26 @@
 {% extends "base.html" %}
-{% block title %}模型设置 — Change Guard{% endblock %}
+{% block title %}AI 设置 — Change Guard{% endblock %}
 {% block content %}
 <section class="page-head">
-  <div><p class="kicker">MODEL CONNECTION / BYOK</p><h1>模型设置</h1><p class="lede">用户自接 OpenAI-compatible 服务。Key 用本机 Fernet 密钥加密后存 SQLite，页面只显示后四位；每次保存都会生成新的配置版本。</p></div>
+  <div><p class="kicker">MODEL CONNECTION / BYOK</p><h1>AI 设置</h1><p class="lede">用户自接 OpenAI-compatible 服务。Key 用本机 Fernet 密钥加密后存 SQLite，页面只显示后四位；保存配置本身不发请求，只有主动点“测试连接”才访问网络。</p></div>
 </section>
 <div class="form-wrap">
-  <form method="post" action="/settings" class="sheet-form">
+  <form method="post" action="/ai" class="sheet-form">
     {% if error %}<div class="alert">{{ error }}</div>{% endif %}
-    {% if saved %}<div class="ok-alert">配置已保存，生成新预览时会绑定这个版本。</div>{% endif %}
+    {% if saved == 'config' %}<div class="ok-alert">配置已保存，生成新预览时会绑定这个版本。保存过程中没有调用模型。</div>{% endif %}
+    {% if saved == 'deleted' %}<div class="ok-alert">Key 已删除。现在不能预览或确认 AI 任务，重新填写 Key 后才能继续。</div>{% endif %}
+    {% if test_result %}<div class="ok-alert">连接成功：{{ test_result.sample }}（{{ test_result.endpoint }}）</div>{% endif %}
+    {% if test_error %}<div class="alert">连接失败：{{ test_error }}</div>{% endif %}
     <label for="base_url">Base URL</label>
     <input id="base_url" name="base_url" value="{{ base_url or config.base_url or '' }}" placeholder="https://api.example.com/v1" required>
     <p class="hint">支持以 /v1 结尾的 OpenAI-compatible 地址；实际请求 {{ config.endpoint or '—' }}。</p>
     <label for="model">Model</label>
     <input id="model" name="model" value="{{ model or config.model or '' }}" placeholder="model-name" required>
     <label for="api_key">API Key</label>
-    <input id="api_key" name="api_key" type="password" autocomplete="new-password" placeholder="{{ '留空则沿用已保存的 Key' if config.configured else '第一次必须填写' }}">
+    <input id="api_key" name="api_key" type="password" autocomplete="new-password" placeholder="{{ '留空则沿用已保存的 Key' if config.has_key else '必须填写（Key 已删除）' }}">
     <p class="hint">不会回显明文；保存后只保留加密密文与末四位 {{ config.key_last4 or '—' }}。</p>
-    <div class="actions"><button class="btn" type="submit">保存配置</button><a class="btn ghost" href="/reviews">返回卷宗</a></div>
-    <div class="caveat"><b>发送边界：</b>预览只记录范围，不会发网络请求；确认后才调用模型。任务绑定确认时的配置版本，之后改设置不会改正在运行的任务。</div>
+    <div class="actions"><button class="btn" type="submit">保存配置</button><a class="btn ghost" href="/general">返回通用设置</a></div>
+    <div class="caveat"><b>发送边界：</b>预览只记录范围，不会发网络请求；确认后才调用模型。任务绑定确认时的配置版本；运行前若配置版本或指纹变化，任务直接失败，不会用新 Key 续跑旧任务。</div>
   </form>
   <aside class="side-note">
     <h3>当前连接</h3>
@@ -29,9 +32,17 @@
       <dt>指纹</dt><dd class="mono">{{ config.fingerprint[:16] }}</dd>
       <dt>更新</dt><dd class="mono">{{ config.updated_at }}</dd>
     </dl>
+    {% elif config.base_url %}
+    <p>连接信息还在，但 Key 已删除。重新填写 Key 后才能发送。</p>
     {% else %}
     <p>尚未保存连接。保存后可回到卷宗生成 AI 复核预览。</p>
     {% endif %}
+    <div class="actions">
+      <form method="post" action="/ai/test"><button class="btn ghost" type="submit">主动测试连接（会发一条请求）</button></form>
+      {% if config.has_key %}
+      <form method="post" action="/ai/delete-key" onsubmit="return confirm('删除本机保存的 Key？删除后旧任务不能恢复。')"><button class="btn danger" type="submit">删除 Key</button></form>
+      {% endif %}
+    </div>
     <p>本机单人使用，没有多用户权限；不要把服务直接暴露到公网。</p>
   </aside>
 </div>

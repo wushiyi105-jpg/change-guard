@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sqlite3
 import time
 
 from fastapi.testclient import TestClient
@@ -20,7 +21,7 @@ def setup_review(client: TestClient, tmp_path) -> str:
 
 
 def save_config(client: TestClient, base_url: str, model: str = "fake-1", key: str = "sk-test-1234") -> None:
-    response = client.post("/settings", data={"base_url": base_url, "model": model, "api_key": key})
+    response = client.post("/ai", data={"base_url": base_url, "model": model, "api_key": key})
     assert response.status_code == 200
     assert "配置已保存" in response.text
 
@@ -66,7 +67,7 @@ def test_preview_rejects_config_change_before_confirm(tmp_path):
         assert state["calls_used"] == 0
 
 
-def test_ai_task_uses_two_calls_and_read_only_tool(tmp_path, fake_model):
+def test_ai_task_uses_bounded_tool_loop_and_read_only_tool(tmp_path, fake_model):
     app = create_app(db_path=str(tmp_path / "ai.db"), secret_path=str(tmp_path / "secret.key"))
     with TestClient(app) as client:
         save_config(client, fake_model.base_url)
@@ -74,12 +75,13 @@ def test_ai_task_uses_two_calls_and_read_only_tool(tmp_path, fake_model):
         task_url = preview_and_confirm(client, review_url)
         task = wait_task(client, f"{task_url}/state", {"succeeded", "failed"})
         assert task["status"] == "succeeded", task
-        assert task["calls_used"] == 2
+        assert task["calls_used"] == 3
         assert task["result"]["judgments"]
         assert task["result"]["explanations"]
         assert task["result"]["suggestions"]
         assert task["result"]["tool_observations"][0]["ok"] is True
         assert "diff" in task["result"]["tool_observations"][0]["text"]
+        assert task["result"]["tool_steps"][0]["action"] == "finish"
         assert task["result"]["feedback"]
         assert fake_model.requests[0]["authorization"] == "Bearer sk-test-1234"
         page = client.get(task_url)
@@ -115,8 +117,57 @@ def test_cancel_in_flight_then_resume_uses_remaining_budget(tmp_path, fake_model
         task = wait_task(client, f"{task_url}/state", {"succeeded", "failed"})
         assert task["status"] == "succeeded", task
         assert task["attempts"] == 2
-        assert task["calls_used"] == 2
-        assert any("预算不足" in item for item in task["result"]["uncertainties"])
+        assert task["calls_used"] == 4
+        assert task["result"]["partial"] is False
+
+
+def test_resume_rejects_task_after_config_change(tmp_path, fake_model):
+    fake_model.delay_first = 1.2
+    app = create_app(db_path=str(tmp_path / "ai.db"), secret_path=str(tmp_path / "secret.key"))
+    with TestClient(app) as client:
+        save_config(client, fake_model.base_url)
+        review_url = setup_review(client, tmp_path)
+        task_url = preview_and_confirm(client, review_url)
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            state = client.get(f"{task_url}/state").json()
+            if state["status"] == "running" and state["calls_used"] == 1:
+                break
+            time.sleep(0.05)
+        client.post(f"{task_url}/cancel", follow_redirects=False)
+        wait_task(client, f"{task_url}/state", {"cancelled", "succeeded", "failed"})
+        save_config(client, fake_model.base_url, model="fake-2")
+        resumed = client.post(f"{task_url}/resume", follow_redirects=False)
+        assert resumed.status_code == 409
+        assert "旧任务不能恢复" in resumed.text
+
+
+def test_expired_owner_and_cancel_window_are_atomic(tmp_path):
+    store = SQLiteReviewStore(tmp_path / "atomic.db")
+    store.init()
+    start = "2026-12-04T00:00:00+00:00"
+    expired_at = "2026-12-04T00:20:00+00:00"
+    store.create_ai_task({
+        "id": "ait_atomic", "review_id": "rev_x", "status": "queued",
+        "base_url": "http://example.test/v1", "model": "m", "key_ciphertext": "cipher",
+        "key_last4": "1234", "config_version": 1, "config_fingerprint": "fp",
+        "scope_json": "{}", "budget_calls": 2, "calls_used": 0,
+        "max_attempts": 3, "attempts": 0, "cancel_requested": 0,
+        "created_at": start, "updated_at": start,
+    })
+    assert store.claim_ai_task("ait_atomic", "owner-a", start, "2026-12-04T00:10:00+00:00") is True
+    assert store.reserve_ai_call("ait_atomic", "owner-a", expired_at, "2026-12-04T00:30:00+00:00") is False
+    assert store.renew_ai_lease("ait_atomic", "owner-a", expired_at, "2026-12-04T00:30:00+00:00") is False
+    assert store.finish_ai_task("ait_atomic", "owner-a", "succeeded", {"old": True}, None, expired_at) is False
+    assert store.recover_stale_ai_tasks(expired_at) == 1
+    assert store.claim_ai_task("ait_atomic", "owner-b", expired_at, "2026-12-04T00:30:00+00:00") is True
+    assert store.finish_ai_task("ait_atomic", "owner-a", "succeeded", {"old": True}, None, expired_at) is False
+    assert store.reserve_ai_call("ait_atomic", "owner-b", expired_at, "2026-12-04T00:30:00+00:00") is True
+
+    assert store.cancel_ai_task("ait_atomic", expired_at) == "cancelled"
+    assert store.finish_ai_task("ait_atomic", "owner-b", "succeeded", {"new": True}, None, expired_at) is False
+    task = store.get_ai_task("ait_atomic")
+    assert task["status"] == "cancelled" and task["result"] is None
 
 
 def test_store_owner_and_budget_guards(tmp_path):
@@ -155,3 +206,50 @@ def test_invalid_model_json_fails_instead_of_fabricating(tmp_path, fake_model):
         assert "JSON" in task["error"]
         assert task["calls_used"] == 1
         assert task["result"] is None
+
+
+def test_tool_failure_lets_model_choose_another_read_only_tool(tmp_path, fake_model):
+    fake_model.first_tool_plan = [{"tool": "read_diff", "args": {"path": "missing.py"}}]
+    fake_model.step_actions = [
+        {"action": "tool", "tool": "read_file", "args": {"path": "consumer.py", "start": 1, "end": 5},
+         "reason": "首个路径不存在，改为读取调用方"},
+        {"action": "finish", "reason": "已看到旧调用"},
+    ]
+    app = create_app(db_path=str(tmp_path / "ai.db"), secret_path=str(tmp_path / "secret.key"))
+    with TestClient(app) as client:
+        save_config(client, fake_model.base_url)
+        review_url = setup_review(client, tmp_path)
+        task_url = preview_and_confirm(client, review_url)
+        task = wait_task(client, f"{task_url}/state", {"succeeded", "failed"})
+        assert task["status"] == "succeeded", task
+        observations = task["result"]["tool_observations"]
+        assert observations[0]["ok"] is False
+        assert observations[1]["ok"] is True and observations[1]["tool"] == "read_file"
+        assert [step["action"] for step in task["result"]["tool_steps"]] == ["tool", "finish"]
+        assert task["calls_used"] == 4
+        assert task["result"]["partial"] is False
+
+
+def test_budget_exhaustion_marks_partial_result(tmp_path, fake_model):
+    fake_model.first_tool_plan = [{"tool": "read_diff", "args": {"path": "app.py"}}]
+    fake_model.step_actions = [
+        {"action": "tool", "tool": "read_file", "args": {"path": "consumer.py"}, "reason": "再看调用方"},
+        {"action": "tool", "tool": "read_file", "args": {"path": "caller.py"}, "reason": "再看另一个调用方"},
+    ]
+    app = create_app(db_path=str(tmp_path / "ai.db"), secret_path=str(tmp_path / "secret.key"))
+    with TestClient(app) as client:
+        save_config(client, fake_model.base_url)
+        review_url = setup_review(client, tmp_path)
+        preview = client.post(f"{review_url}/ai/preview", follow_redirects=False)
+        task_url = preview.headers["location"]
+        task_id = task_url.rsplit("/", 1)[-1]
+        with sqlite3.connect(tmp_path / "ai.db") as connection:
+            connection.execute("UPDATE ai_tasks SET budget_calls=2 WHERE id=?", (task_id,))
+        confirm = client.post(f"{task_url}/confirm", follow_redirects=False)
+        assert confirm.status_code == 303
+        task = wait_task(client, f"{task_url}/state", {"succeeded", "failed"})
+        assert task["status"] == "succeeded", task
+        assert task["result"]["partial"] is True
+        assert any("预算不足" in item for item in task["result"]["uncertainties"])
+        assert task["result"]["tool_observations"]
+

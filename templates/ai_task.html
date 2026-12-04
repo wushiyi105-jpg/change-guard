@@ -71,6 +71,7 @@
 
 {% if task.result %}
 <section class="ai-output">
+  {% if task.result.partial %}<div class="alert page-alert"><b>部分完成：</b>模型调用预算或工具步数已到上限，下面保留已完成的判断、解释、生成与观察；可直接恢复或重新预览继续。</div>{% endif %}
   <div class="section-head"><h2>判断</h2><span>{{ task.result.judgments|length }} 条</span></div>
   <div class="ai-grid">
     {% for item in task.result.judgments %}
@@ -101,6 +102,17 @@
       {% if item.checklist %}<ul class="mini-list">{% for step in item.checklist %}<li>{{ step }}</li>{% endfor %}</ul>{% endif %}
     </article>
     {% else %}<p class="panel-empty">模型没有新增复核意见。</p>{% endfor %}
+  </div>
+
+  <div class="section-head"><h2>工具决策轨迹</h2><span>{{ task.result.tool_steps|length }} 步</span></div>
+  <div class="ai-grid">
+    {% for step in task.result.tool_steps %}
+    <article class="ai-card">
+      <div class="ai-card-top"><span class="mono">{{ step.action }}{% if step.tool %} · {{ step.tool }}{% endif %}</span></div>
+      {% if step.reason %}<p>{{ step.reason }}</p>{% endif %}
+      {% if step.args %}<p class="mono tool-args">{{ step.args }}</p>{% endif %}
+    </article>
+    {% else %}<p class="panel-empty">没有多步工具决策。</p>{% endfor %}
   </div>
 
   <div class="section-head"><h2>工具计划与观察</h2><span>{{ task.result.tool_observations|length }} 次</span></div>

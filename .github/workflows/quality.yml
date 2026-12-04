@@ -34,6 +34,15 @@ jobs:
           BASE=$(python -c "import json;print(json.load(open('artifacts/demo.json'))['base'])")
           HEAD=$(python -c "import json;print(json.load(open('artifacts/demo.json'))['head'])")
           uv run --locked --extra dev change-guard review artifacts/demo-repo "$BASE" "$HEAD" --title "CLI 示例"
+      - name: Migration upgrade, downgrade and upgrade
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p artifacts
+          export CHANGE_GUARD_DB_URL="sqlite:///$PWD/artifacts/migration.db"
+          uv run --locked --extra dev alembic upgrade head
+          uv run --locked --extra dev alembic downgrade base
+          uv run --locked --extra dev alembic upgrade head
       - name: Start the real web entrypoint and check health
         env:
           CHANGE_GUARD_DB: artifacts/web.db

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}通用设置 — Change Guard{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div><p class="kicker">WORKBENCH DEFAULTS</p><h1>通用设置</h1><p class="lede">新建检查与导出的默认值，保存在本机，不触发任何网络请求。</p></div>
+</section>
+<div class="form-wrap">
+  <form method="post" action="/general" class="sheet-form">
+    {% if saved %}<div class="ok-alert">通用设置已保存。</div>{% endif %}
+    <label for="export_format">默认导出格式</label>
+    <select id="export_format" name="export_format">
+      <option value="markdown" {{ 'selected' if prefs.export_format == 'markdown' else '' }}>Markdown</option>
+      <option value="json" {{ 'selected' if prefs.export_format == 'json' else '' }}>JSON</option>
+    </select>
+    <label for="default_base_ref">默认基线引用</label>
+    <input id="default_base_ref" name="default_base_ref" value="{{ prefs.default_base_ref }}" maxlength="120">
+    <p class="hint">新建检查页面会预填这个基线；仍可在提交前修改。</p>
+    <div class="actions"><button class="btn" type="submit">保存通用设置</button><a class="btn ghost" href="/ai">继续 AI 设置</a></div>
+  </form>
+  <aside class="side-note">
+    <h3>迁移与回退</h3>
+    <p>数据库由 Alembic 版本化；空库与旧库都先升级到 head，再允许写入。</p>
+    <p>降级只用于演练，不删除用户评审卷宗之外的数据。</p>
+  </aside>
+</div>
+{% endblock %}

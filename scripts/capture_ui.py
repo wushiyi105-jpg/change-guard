@@ -60,13 +60,24 @@ def main() -> None:
         shot(page, "detail-360.png")
 
         page.set_viewport_size({"width": 1280, "height": 1100})
-        page.goto(base_url + "/settings")
+        page.goto(base_url + "/ai")
         page.fill("#base_url", os.environ.get("FAKE_MODEL_BASE_URL", "http://127.0.0.1:8052/v1"))
         page.fill("#model", "fake-model")
         page.fill("#api_key", "sk-ci-fake-1234")
         page.click("button[type=submit]")
         assert "配置已保存" in page.inner_text("body")
-        shot(page, "settings-1280.png")
+        shot(page, "ai-settings-1280.png")
+
+        page.goto(base_url + "/profile")
+        page.fill("#display_name", "CI 复核员")
+        page.click("button[type=submit]")
+        assert "已保存" in page.inner_text("body")
+        shot(page, "profile-1280.png")
+        page.goto(base_url + "/general")
+        page.select_option("#export_format", "markdown")
+        page.click("button[type=submit]")
+        assert "已保存" in page.inner_text("body")
+        shot(page, "general-1280.png")
 
         page.goto(flow["review_url"])
         page.click("form[action$='/ai/preview'] button")
@@ -94,12 +105,15 @@ def main() -> None:
         else:
             raise AssertionError("AI task did not finish")
         assert "工具计划与观察" in body
+        assert "工具决策轨迹" in body
         assert "判断" in body
         state = page.request.get(flow["ai_task_url"] + "/state").json()
         flow["ai_calls_used"] = state["calls_used"]
         flow["ai_status"] = state["status"]
         flow["ai_judgments"] = len(state["result"]["judgments"])
         flow["ai_tool_observations"] = len(state["result"]["tool_observations"])
+        flow["ai_tool_steps"] = len(state["result"]["tool_steps"])
+        flow["ai_partial"] = state["result"]["partial"]
         shot(page, "ai-result-1280.png")
         page.set_viewport_size({"width": 768, "height": 1000})
         page.reload()

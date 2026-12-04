@@ -9,14 +9,31 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Iterator
 
+from alembic import command
+from alembic.config import Config
 from change_guard.domain.errors import NotFound
 from change_guard.domain.records import Review
+
+ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_PREFERENCES = {
+    "display_name": "本机用户",
+    "role": "代码复核者",
+    "export_format": "markdown",
+    "default_base_ref": "HEAD~1",
+}
 
 
 class SQLiteReviewStore:
     def __init__(self, db_path: str | Path) -> None:
-        self.db_path = Path(db_path)
+        self.db_path = Path(db_path).resolve()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+
+    def _alembic_config(self) -> Config:
+        config = Config()
+        config.set_main_option("script_location", str(ROOT / "migrations"))
+        config.set_main_option("sqlalchemy.url", "sqlite:///" + self.db_path.as_posix())
+        config.attributes["sqlalchemy_url"] = "sqlite:///" + self.db_path.as_posix()
+        return config
 
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
@@ -29,55 +46,13 @@ class SQLiteReviewStore:
             connection.close()
 
     def init(self) -> None:
-        with self._connection() as connection:
-            connection.execute("""
-                CREATE TABLE IF NOT EXISTS reviews (
-                    id TEXT PRIMARY KEY,
-                    title TEXT NOT NULL,
-                    repo_path TEXT NOT NULL,
-                    risk TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    payload TEXT NOT NULL
-                )
-            """)
-            connection.execute("CREATE INDEX IF NOT EXISTS reviews_created ON reviews(created_at DESC)")
-            connection.execute("""
-                CREATE TABLE IF NOT EXISTS ai_config (
-                    id INTEGER PRIMARY KEY CHECK (id = 1),
-                    base_url TEXT NOT NULL,
-                    model TEXT NOT NULL,
-                    key_ciphertext TEXT NOT NULL,
-                    key_last4 TEXT NOT NULL,
-                    version INTEGER NOT NULL,
-                    updated_at TEXT NOT NULL
-                )
-            """)
-            connection.execute("""
-                CREATE TABLE IF NOT EXISTS ai_tasks (
-                    id TEXT PRIMARY KEY,
-                    review_id TEXT NOT NULL,
-                    status TEXT NOT NULL,
-                    base_url TEXT NOT NULL,
-                    model TEXT NOT NULL,
-                    key_ciphertext TEXT NOT NULL,
-                    key_last4 TEXT NOT NULL,
-                    config_version INTEGER NOT NULL,
-                    config_fingerprint TEXT NOT NULL,
-                    scope_json TEXT NOT NULL,
-                    budget_calls INTEGER NOT NULL,
-                    calls_used INTEGER NOT NULL DEFAULT 0,
-                    max_attempts INTEGER NOT NULL,
-                    attempts INTEGER NOT NULL DEFAULT 0,
-                    lease_owner TEXT,
-                    lease_expires TEXT,
-                    cancel_requested INTEGER NOT NULL DEFAULT 0,
-                    result_json TEXT,
-                    error TEXT,
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
-                )
-            """)
-            connection.execute("CREATE INDEX IF NOT EXISTS ai_tasks_review ON ai_tasks(review_id, created_at DESC)")
+        config = self._alembic_config()
+        with sqlite3.connect(self.db_path) as connection:
+            tables = {row[0] for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+        if "alembic_version" not in tables and "reviews" in tables:
+            command.stamp(config, "0001_initial")
+        command.upgrade(config, "head")
 
     def save(self, review: Review) -> None:
         payload = json.dumps(asdict(review), ensure_ascii=False)
@@ -118,6 +93,36 @@ class SQLiteReviewStore:
             high = int(connection.execute("SELECT COUNT(*) FROM reviews WHERE risk='high'").fetchone()[0])
         return {"reviews": total, "high": high}
 
+    def get_preferences(self) -> dict:
+        with self._connection() as connection:
+            rows = connection.execute("SELECT key, value FROM preferences").fetchall()
+        values = dict(DEFAULT_PREFERENCES)
+        values.update({row["key"]: row["value"] for row in rows})
+        return values
+
+    def save_preferences(self, values: dict, now: str) -> dict:
+        allowed = {key: str(values[key])[:500] for key in DEFAULT_PREFERENCES if key in values}
+        with self._connection() as connection:
+            for key, value in allowed.items():
+                connection.execute("""
+                    INSERT INTO preferences(key, value, updated_at) VALUES(?,?,?)
+                    ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at
+                """, (key, value, now))
+        return self.get_preferences()
+
+    def delete_ai_config(self) -> None:
+        with self._connection() as connection:
+            connection.execute("DELETE FROM ai_config WHERE id=1")
+
+    def save_ai_checkpoint(self, task_id: str, owner: str, checkpoint: dict, now: str) -> bool:
+        with self._connection() as connection:
+            result = connection.execute("""
+                UPDATE ai_tasks SET checkpoint_json=?, updated_at=?
+                WHERE id=? AND lease_owner=? AND status='running' AND cancel_requested=0
+                  AND lease_expires IS NOT NULL AND lease_expires > ?
+            """, (json.dumps(checkpoint, ensure_ascii=False), now, task_id, owner, now))
+        return result.rowcount == 1
+
     @staticmethod
     def _public_task(row: sqlite3.Row | None) -> dict | None:
         if row is None:
@@ -126,6 +131,7 @@ class SQLiteReviewStore:
         data.pop("key_ciphertext", None)
         data["cancel_requested"] = bool(data.get("cancel_requested"))
         data["result"] = json.loads(data.pop("result_json")) if data.get("result_json") else None
+        data["checkpoint"] = json.loads(data["checkpoint_json"]) if data.get("checkpoint_json") else {}
         data["scope"] = json.loads(data.pop("scope_json"))
         return data
 
@@ -178,6 +184,7 @@ class SQLiteReviewStore:
             return None
         data = dict(row)
         data["result"] = json.loads(data.pop("result_json")) if data.get("result_json") else None
+        data["checkpoint"] = json.loads(data["checkpoint_json"]) if data.get("checkpoint_json") else {}
         data["scope"] = json.loads(data.pop("scope_json"))
         data["cancel_requested"] = bool(data.get("cancel_requested"))
         return data
@@ -218,7 +225,8 @@ class SQLiteReviewStore:
                 SET calls_used=calls_used+1, lease_expires=?, updated_at=?
                 WHERE id=? AND lease_owner=? AND status='running'
                   AND cancel_requested=0 AND calls_used < budget_calls
-            """, (lease_until, now, task_id, owner))
+                  AND lease_expires IS NOT NULL AND lease_expires > ?
+            """, (lease_until, now, task_id, owner, now))
         return result.rowcount == 1
 
     def renew_ai_lease(self, task_id: str, owner: str, now: str, lease_until: str) -> bool:
@@ -226,7 +234,8 @@ class SQLiteReviewStore:
             result = connection.execute("""
                 UPDATE ai_tasks SET lease_expires=?, updated_at=?
                 WHERE id=? AND lease_owner=? AND status='running' AND cancel_requested=0
-            """, (lease_until, now, task_id, owner))
+                  AND lease_expires IS NOT NULL AND lease_expires > ?
+            """, (lease_until, now, task_id, owner, now))
         return result.rowcount == 1
 
     def finish_ai_task(self, task_id: str, owner: str, status: str, result: dict | None,
@@ -236,14 +245,18 @@ class SQLiteReviewStore:
                 UPDATE ai_tasks
                 SET status=?, result_json=?, error=?, lease_owner=NULL, lease_expires=NULL, updated_at=?
                 WHERE id=? AND lease_owner=? AND status='running'
+                  AND ((?='cancelled' AND cancel_requested=1)
+                       OR (? IN ('succeeded','failed') AND cancel_requested=0
+                           AND lease_expires IS NOT NULL AND lease_expires > ?))
             """, (status, json.dumps(result, ensure_ascii=False) if result is not None else None,
-                  error, now, task_id, owner))
+                  error, now, task_id, owner, status, status, now))
         return result_row.rowcount == 1
 
     def cancel_ai_task(self, task_id: str, now: str) -> str | None:
         with self._connection() as connection:
             running = connection.execute("""
-                UPDATE ai_tasks SET cancel_requested=1, updated_at=?
+                UPDATE ai_tasks
+                SET status='cancelled', cancel_requested=1, lease_owner=NULL, lease_expires=NULL, updated_at=?
                 WHERE id=? AND status='running'
             """, (now, task_id))
             if running.rowcount == 0:

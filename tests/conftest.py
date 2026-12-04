@@ -59,6 +59,7 @@ class FakeModelHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         request = json.loads(self.rfile.read(length).decode("utf-8"))
         text = "\n".join(str(item.get("content", "")) for item in request.get("messages", []))
+        step_call = "有界只读工具循环" in text
         feedback_call = "工具已执行" in text
         self.server.requests.append({"text": text, "authorization": self.headers.get("Authorization")})
         delay = self.server.delay_second if feedback_call else self.server.delay_first
@@ -66,6 +67,10 @@ class FakeModelHandler(BaseHTTPRequestHandler):
             time.sleep(delay)
         if self.server.mode == "bad":
             content = "this is not json"
+        elif step_call:
+            action = (self.server.step_actions.pop(0) if self.server.step_actions
+                      else {"action": "finish", "reason": "已有观察足够"})
+            content = json.dumps(action, ensure_ascii=False)
         elif feedback_call:
             content = json.dumps(FEEDBACK, ensure_ascii=False)
         else:
@@ -74,6 +79,8 @@ class FakeModelHandler(BaseHTTPRequestHandler):
             path = path_match.group(1) if path_match else "app.py"
             first["explain"][0]["path"] = path
             first["tool_plan"][0]["args"]["path"] = path
+            if self.server.first_tool_plan is not None:
+                first["tool_plan"] = json.loads(json.dumps(self.server.first_tool_plan))
             match = re.search(r"id=([A-Za-z0-9_-]+)", text)
             if match:
                 first["judge"] = [{
@@ -96,6 +103,8 @@ def fake_model():
     server.delay_second = 0.0
     server.mode = "ok"
     server.requests = []
+    server.step_actions = []
+    server.first_tool_plan = None
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     server.base_url = f"http://127.0.0.1:{server.server_port}/v1"

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.1 — 2026-12-04
+
+- Make AI call reservation, lease renewal and finalisation atomic against expired owners and the cancel window; cancellation now writes the terminal state immediately.
+- Split workbench settings into `/profile`, `/general` and `/ai`; profile and general preferences survive restart.
+- Saving AI configuration performs no HTTP request; add explicit `/ai/test`, Key deletion and masking; deleted keys block preview/confirm and old-task resume.
+- Gate task execution and resume on the confirmed configuration version and fingerprint.
+- Replace `CREATE TABLE IF NOT EXISTS` with SQLAlchemy + Alembic migrations; stamp legacy databases at `0001_initial` before upgrading.
+- Add a bounded tool loop: after a failed tool the model may choose another read-only tool or finish, with per-step checkpoints and partial results when budget/steps run out.
+- Raise the model-call budget to five and persist `partial`/`checkpoint_json`; resume reuses completed observations.
+
 ## 0.2.0 — 2026-12-04
 
 - Add a BYOK OpenAI-compatible review layer without a vendor SDK.
