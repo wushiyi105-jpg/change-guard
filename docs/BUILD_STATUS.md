@@ -1,9 +1,11 @@
 # Build status
 
-版本：`0.2.2`（R8/R9 剩余项整改，待同提交 CI）。状态：**0.2.1 的同提交 run `47352672901` 已三 job success；0.2.2 的代码改动已落地，正式结论只认本次提交的同 SHA 远端 CI，当前不能写成已验收。**
+版本：`0.2.2`（R8/R9 剩余项整改）。状态：**代码提交 `1ba85e557a0548b9be423a8be309f2ed931b5dc4` 的同 SHA run `47364237772` 三 job 全 success；本文档状态回写提交只改文档，最终 HEAD CI 见该提交 Actions。当前仍不能写成整组已验收。**
 
-- 0.2.1 提交：`380c4dba0b9d2e337eb91ea970a968184acf56ff`（`codex/initial-build`）
-- 0.2.1 CI：<https://github.com/wushiyi105-jpg/change-guard/actions/runs/47352672901>，三 job 全绿（含迁移往返与 UI）
+- 0.2.2 代码提交：`1ba85e557a0548b9be423a8be309f2ed931b5dc4`（`codex/initial-build`）
+- 0.2.2 CI：<https://github.com/wushiyi105-jpg/change-guard/actions/runs/47364237772>，`source-map (3.10)`、`source-map (3.12)`、`ui-evidence` 全 success；两个 Python 版本均含迁移往返、wheel 源码外启动、真实 web 健康检查
+- 0.2.1 提交：`380c4dba0b9d2e337eb91ea970a968184acf56ff`
+- 0.2.1 CI：<https://github.com/wushiyi105-jpg/change-guard/actions/runs/47352672901>，三 job 全绿
 - 0.2.0 提交：`15dc9174155bc64074460e6b6d17eb56cb4136ed`
 - 0.2.0 CI：<https://github.com/wushiyi105-jpg/change-guard/actions/runs/47286283418>，三 job 全绿
 - UI：真实表单创建卷宗、设置模型、预览、确认、两轮模型调用、只读工具、完成与导出在 1280/768/390/360 跑通；截图与 `ui-flow.json` 由 CI artifact `change-guard-ui-evidence` 保存
