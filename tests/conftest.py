@@ -19,6 +19,8 @@ def make_repo(tmp_path: Path) -> tuple[Path, str, str]:
         "def cancel(order_id, reason):\n    return order_id\n\n\ndef helper():\n    return 1\n", encoding="utf-8")
     (repo / "consumer.py").write_text("from app import cancel\n\n\ndef use():\n    return cancel(1, 'x')\n",
                                       encoding="utf-8")
+    (repo / "caller.py").write_text("from app import helper\n\n\ndef value():\n    return helper()\n",
+                                    encoding="utf-8")
     (repo / "tests").mkdir()
     (repo / "tests" / "test_app.py").write_text("def test_ok():\n    assert True\n", encoding="utf-8")
     git(repo, "add", ".")

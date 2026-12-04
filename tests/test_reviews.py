@@ -18,8 +18,8 @@ def test_review_detects_signature_and_missing_tests(tmp_path):
     titles = [finding.title for finding in review.findings]
     assert any("公开签名变化" in title for title in titles)
     assert any("未伴随测试" in title for title in titles)
-    assert any(item.path == "consumer.py" for item in review.impacts)
-    assert any("consumer.py" in item["text"] for item in review.findings[-1].evidence) or review.impacts
+    assert any(item.path == "caller.py" for item in review.impacts)
+    assert all(item.path != "consumer.py" for item in review.impacts)
     saved = store.get(review.id)
     assert saved and saved["title"] == "取消签名变化"
 

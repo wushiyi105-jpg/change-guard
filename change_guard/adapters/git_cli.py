@@ -47,7 +47,10 @@ class GitCLI:
         ref = str(ref or "").strip()
         if not ref or ref.startswith("-") or "\n" in ref:
             raise ValidationFailure("起点和终点必须是分支、tag 或提交 SHA")
-        top = self._run(root, ["rev-parse", "--show-toplevel"], limit=4096).decode("utf-8", "replace").strip()
+        try:
+            top = self._run(root, ["rev-parse", "--show-toplevel"], limit=4096).decode("utf-8", "replace").strip()
+        except GitFailure as exc:
+            raise ValidationFailure("请选择 Git 仓库根目录，不要选普通文件夹或子目录") from exc
         if Path(top).resolve() != Path(root):
             raise ValidationFailure("请选择 Git 仓库根目录，不要选子目录")
         try:
