@@ -1,11 +1,14 @@
 # Build status
 
-版本：`0.2.0`。状态：**确定性核心与 AI 复核层均已实现；核心分支 CI 全绿，0.2.0 的 AI 测试与四档 UI 证据待远端 CI 验证。未发 tag/Release。**
+版本：`0.2.0`。状态：**确定性核心与 AI 复核层均已通过分支 CI；0.2.0 未发 tag/Release，仍待整款验收。**
 
-- 核心闭环提交：`238523d562d7738090129a33d0125feacc4f7220`（`codex/initial-build`）
-- 核心分支 CI：<https://github.com/wushiyi105-jpg/change-guard/actions/runs/47284393731>，三 job 全绿
-- 核心测试：Python 3.10 `12 passed`，Python 3.12 `12 passed`，0 失败
-- AI 阶段：代码在本地工作树，尚未提交；不得把本地 smoke 当成远端 CI 或商用验收
+- 0.2.0 提交：`15dc9174155bc64074460e6b6d17eb56cb4136ed`（`codex/initial-build`）
+- 0.2.0 CI：<https://github.com/wushiyi105-jpg/change-guard/actions/runs/47286283418>，三 job 全绿
+- 0.2.0 测试：Python 3.10 `18 passed`，Python 3.12 `18 passed`，0 失败
+- 核心闭环提交：`238523d562d7738090129a33d0125feacc4f7220`
+- 核心 CI：<https://github.com/wushiyi105-jpg/change-guard/actions/runs/47284393731>，三 job 全绿
+- UI：真实表单创建卷宗、设置模型、预览、确认、两轮模型调用、只读工具、完成与导出在 1280/768/390/360 跑通；14 张截图、`ui-flow.json`、`fake-model.log` 由 CI artifact `change-guard-ui-evidence` 保存
+- CI UI 任务：`rev_43e296baa798` / `ait_dc7a722fe6a4`，状态 `succeeded`，`calls_used=2`，1 条判断、1 次工具观察，导出 1917 bytes
 
 ## 已实现
 
@@ -22,7 +25,7 @@
 | AI 任务 | 判断/解释/生成/工具规划；最多两轮调用、三个只读工具；输出必须 JSON |
 | 状态机 | 原子抢占、120 秒 lease、调用预扣（预算 2）、取消、恢复（最多 3 次尝试）、owner 守卫最终化 |
 | UI | 模型设置、AI 待确认/运行/完成/失败/取消/中断；1280/768/390/360 四档 |
-| 测试 | 既有 12 项核心测试；新增 6 项 AI 测试（待 CI 执行） |
+| 测试 | 18 项：12 项核心 + 6 项 AI；CI 两个 Python 版本均通过 |
 | CI | 三 job：Python 3.10、3.12、source map/UI；UI job 启 fake model 跑完整流程 |
 
 ## 本地 AI smoke（不作为验收）
@@ -35,7 +38,6 @@
 
 ## 未完成
 
-- AI 阶段尚未提交、推送，远端没有 0.2.0 CI run。
 - 0.2.0 没有 tag/Release/ZIP。
 - 没有真实第三方 Key、真实模型质量、误报/漏报对照或安全审计。
 - 本机不跑项目 pytest；正式测试以 GitHub Actions 为准。
