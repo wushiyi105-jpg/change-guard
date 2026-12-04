@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block title %}AI 复核 {{ task.id }} — Change Guard{% endblock %}
+{% block head_extra %}{% if task.status in ['queued', 'running'] %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
+{% block content %}
+{% set labels = {'awaiting_confirmation': '待确认', 'queued': '排队中', 'running': '调用中', 'succeeded': '已完成', 'failed': '失败', 'cancelled': '已取消', 'interrupted': '已中断'} %}
+<section class="docket-head">
+  <div>
+    <p class="kicker">AI REVIEW / {{ task.id|upper }}</p>
+    <h1>{{ review.title }}</h1>
+    <p class="mono muted">{{ review.base_sha[:12] }} → {{ review.head_sha[:12] }} · {{ task.model }} · Key ••••{{ task.key_last4 }}</p>
+  </div>
+  <div class="docket-actions">
+    <span class="status-pill {{ task.status }}">{{ labels.get(task.status, task.status) }}</span>
+    <a class="btn ghost" href="/reviews/{{ review.id }}">回卷宗</a>
+  </div>
+</section>
+
+<section class="summary-strip">
+  <div><b>v{{ task.config_version }}</b><span>配置版本</span></div>
+  <div><b>{{ task.calls_used }}/{{ task.budget_calls }}</b><span>模型调用</span></div>
+  <div><b>{{ task.attempts }}/{{ task.max_attempts }}</b><span>尝试次数</span></div>
+  <div><b>{{ task.scope.files }}</b><span>变更文件</span></div>
+  <div><b>{{ task.scope.findings }}</b><span>规则结论</span></div>
+  <div><b>{{ task.scope.prompt_chars }}</b><span>上下文字符</span></div>
+</section>
+
+{% if ai_error %}<div class="alert page-alert">{{ ai_error }}</div>{% endif %}
+{% if config_changed %}<div class="alert page-alert">保存的模型配置在预览后变了。这个预览不能发送；请回卷宗重新生成预览。</div>{% endif %}
+
+<section class="task-panel">
+  <div class="task-copy">
+    <h2>发送范围</h2>
+    <p>只发送规则结论、diff 文件清单、影响链和卷宗元数据；模型可请求读取变更文件或依赖方的片段，后端只执行白名单只读工具。不会执行目标代码、不会运行测试。</p>
+    <dl class="kv">
+      <dt>仓库</dt><dd class="mono">{{ task.scope.repo_path }}</dd>
+      <dt>允许工具</dt><dd class="mono">{{ task.scope.tools|join(' · ') }}</dd>
+      <dt>配置指纹</dt><dd class="mono">{{ task.config_fingerprint[:16] }}</dd>
+      <dt>创建</dt><dd class="mono">{{ task.created_at }}</dd>
+    </dl>
+  </div>
+  <div class="task-actions">
+    {% if task.status == 'awaiting_confirmation' %}
+    <form method="post" action="/reviews/{{ review.id }}/ai/tasks/{{ task.id }}/confirm">
+      <button class="btn" type="submit" {{ 'disabled' if config_changed else '' }}>确认并发送</button>
+    </form>
+    {% endif %}
+    {% if task.status in ['awaiting_confirmation', 'queued', 'running'] %}
+    <form method="post" action="/reviews/{{ review.id }}/ai/tasks/{{ task.id }}/cancel">
+      <button class="btn ghost" type="submit">取消任务</button>
+    </form>
+    {% endif %}
+    {% if task.status in ['failed', 'cancelled', 'interrupted'] and task.attempts < task.max_attempts and task.calls_used < task.budget_calls %}
+    <form method="post" action="/reviews/{{ review.id }}/ai/tasks/{{ task.id }}/resume">
+      <button class="btn" type="submit">恢复任务</button>
+    </form>
+    {% endif %}
+    <form method="post" action="/reviews/{{ review.id }}/ai/preview">
+      <button class="btn ghost" type="submit">重新生成预览</button>
+    </form>
+  </div>
+</section>
+
+{% if task.error %}<div class="alert page-alert"><b>任务错误：</b>{{ task.error }}</div>{% endif %}
+
+{% if task.status in ['queued', 'running'] %}
+<section class="waiting">
+  <div class="wait-mark">AI</div>
+  <div><b>正在调用模型{{ '并执行只读工具' if task.calls_used else '' }}。</b><p>页面每 2 秒刷新一次。取消是协作式的：已经发出的网络请求不会被强行杀掉，返回后不再写新结论。</p></div>
+</section>
+{% endif %}
+
+{% if task.result %}
+<section class="ai-output">
+  <div class="section-head"><h2>判断</h2><span>{{ task.result.judgments|length }} 条</span></div>
+  <div class="ai-grid">
+    {% for item in task.result.judgments %}
+    <article class="ai-card">
+      <div class="ai-card-top"><span class="risk {{ item.priority }}">{{ item.priority|upper }}</span><span class="mono">{{ item.finding_id }}</span></div>
+      <p>{{ item.reason }}</p>
+      {% if item.evidence %}<div class="evidence-lines">{% for line in item.evidence %}<code>{{ line }}</code>{% endfor %}</div>{% endif %}
+    </article>
+    {% else %}<p class="panel-empty">模型没有给出优先级判断。</p>{% endfor %}
+  </div>
+
+  <div class="section-head"><h2>解释</h2><span>{{ task.result.explanations|length }} 条</span></div>
+  <div class="ai-grid">
+    {% for item in task.result.explanations %}
+    <article class="ai-card">
+      <div class="ai-card-top"><span class="mono">{{ item.path }}:{{ item.line }}</span><span class="confidence {{ item.confidence }}">{{ item.confidence }}</span></div>
+      <p>{{ item.why }}</p>
+    </article>
+    {% else %}<p class="panel-empty">模型没有补充影响解释。</p>{% endfor %}
+  </div>
+
+  <div class="section-head"><h2>生成</h2><span>{{ task.result.suggestions|length }} 条</span></div>
+  <div class="ai-grid">
+    {% for item in task.result.suggestions %}
+    <article class="ai-card">
+      <h3>{{ item.title }}</h3>
+      <p>{{ item.detail }}</p>
+      {% if item.checklist %}<ul class="mini-list">{% for step in item.checklist %}<li>{{ step }}</li>{% endfor %}</ul>{% endif %}
+    </article>
+    {% else %}<p class="panel-empty">模型没有新增复核意见。</p>{% endfor %}
+  </div>
+
+  <div class="section-head"><h2>工具计划与观察</h2><span>{{ task.result.tool_observations|length }} 次</span></div>
+  <div class="tool-grid">
+    {% for item in task.result.tool_observations %}
+    <article class="tool-card">
+      <div class="ai-card-top"><span class="mono">{{ item.tool }}</span><span class="tool-ok {{ 'ok' if item.ok else 'bad' }}">{{ 'OK' if item.ok else '拒绝' }}</span></div>
+      <p class="mono tool-args">{{ item.args }}</p>
+      {% if item.ok %}<pre>{{ item.text }}</pre>{% else %}<p class="alert">{{ item.error }}</p>{% endif %}
+    </article>
+    {% else %}<p class="panel-empty">模型没有请求额外读取。</p>{% endfor %}
+  </div>
+
+  <div class="section-head"><h2>反馈与待核实</h2><span>{{ task.result.feedback|length }} 条反馈</span></div>
+  <div class="ai-grid">
+    {% for item in task.result.feedback %}
+    <article class="ai-card">
+      <div class="ai-card-top"><span class="mono">{{ item.tool }}</span></div>
+      <p><b>看到：</b>{{ item.observation }}</p>
+      <p><b>影响：</b>{{ item.effect }}</p>
+      <p><b>下一步：</b>{{ item.next }}</p>
+    </article>
+    {% else %}<p class="panel-empty">没有第二轮工具反馈。</p>{% endfor %}
+    {% if task.result.revised_checklist %}
+    <article class="ai-card"><h3>新增验证动作</h3><ul class="mini-list">{% for step in task.result.revised_checklist %}<li>{{ step }}</li>{% endfor %}</ul></article>
+    {% endif %}
+    {% if task.result.uncertainties %}
+    <article class="ai-card"><h3>待核实</h3><ul class="mini-list">{% for item in task.result.uncertainties %}<li>{{ item }}</li>{% endfor %}</ul></article>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

@@ -17,3 +17,19 @@ class NotFound(DomainError):
 
 class GitFailure(DomainError):
     """A bounded git command failed."""
+
+
+class TaskConflict(DomainError):
+    """The task is not in a state that allows this action."""
+
+
+class ModelFailure(DomainError):
+    """The model endpoint failed or returned unusable JSON."""
+
+
+class BudgetExhausted(DomainError):
+    """The task used its reserved model-call budget."""
+
+
+class TaskCancelled(DomainError):
+    """The task saw a cooperative cancellation request."""

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import stat
 import subprocess
 from pathlib import Path
 
@@ -15,10 +16,18 @@ def git(*args: str) -> str:
     return result.stdout.strip()
 
 
+def _force_remove(function, path, _exc) -> None:
+    try:
+        Path(path).chmod(stat.S_IWRITE)
+    except OSError:
+        pass
+    function(path)
+
+
 def main() -> None:
     ARTIFACTS.mkdir(exist_ok=True)
     if REPO.exists():
-        shutil.rmtree(REPO)
+        shutil.rmtree(REPO, onerror=_force_remove)
     REPO.mkdir(parents=True)
     git("init", "-b", "main")
     git("config", "user.name", "Change Guard Demo")

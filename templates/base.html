@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Change Guard{% endblock %}</title>
   <link rel="stylesheet" href="/static/app.css">
+  {% block head_extra %}{% endblock %}
 </head>
 <body>
 <a class="skip" href="#main">跳到主要内容</a>
@@ -14,6 +15,7 @@
     <a href="/" class="{{ 'on' if nav == 'home' else '' }}">总览</a>
     <a href="/reviews" class="{{ 'on' if nav == 'reviews' else '' }}">评审卷宗</a>
     <a href="/reviews/new" class="{{ 'on' if nav == 'new' else '' }}">新建检查</a>
+    <a href="/settings" class="{{ 'on' if nav == 'settings' else '' }}">模型设置</a>
     <a href="/help" class="{{ 'on' if nav == 'help' else '' }}">边界</a>
   </nav>
   <a class="stamp" href="/reviews/new">INSPECT<br>NOW</a>

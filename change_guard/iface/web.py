@@ -7,27 +7,34 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+from change_guard.adapters.crypto import SecretBox
 from change_guard.adapters.db import SQLiteReviewStore
 from change_guard.adapters.git_cli import GitCLI
+from change_guard.app.ai_review import AIReviewService, config_summary, now_iso
 from change_guard.app.reviews import ReviewService
 from change_guard.domain.errors import DomainError, NotFound
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def create_app(db_path: str | None = None, git: Any = None) -> FastAPI:
-    app = FastAPI(title="Change Guard", version="0.1.0")
+def create_app(db_path: str | None = None, git: Any = None, secret_path: str | None = None,
+               model: Any = None) -> FastAPI:
+    app = FastAPI(title="Change Guard", version="0.2.0")
     store = SQLiteReviewStore(db_path or os.environ.get("CHANGE_GUARD_DB", str(ROOT / "data" / "change-guard.db")))
     store.init()
+    store.recover_stale_ai_tasks(now_iso())
     service = ReviewService(git or GitCLI(), store)
+    secrets = SecretBox(secret_path or os.environ.get("CHANGE_GUARD_SECRET", str(ROOT / "data" / "secret.key")))
+    ai_service = AIReviewService(store, git or GitCLI(), secrets, model)
     templates = Jinja2Templates(directory=str(ROOT / "templates"))
     app.mount("/static", StaticFiles(directory=str(ROOT / "static")), name="static")
     app.state.store = store
     app.state.service = service
+    app.state.ai_service = ai_service
 
     def render(request: Request, name: str, context: dict, status_code: int = 200) -> HTMLResponse:
         return templates.TemplateResponse(request, name, {"nav": "", **context}, status_code=status_code)
@@ -50,6 +57,29 @@ def create_app(db_path: str | None = None, git: Any = None) -> FastAPI:
     def review_new(request: Request) -> HTMLResponse:
         return render(request, "new_review.html", {"nav": "new"})
 
+    def settings_context() -> dict:
+        return {"config": config_summary(store.get_ai_config(with_secret=True))}
+
+    @app.get("/settings", response_class=HTMLResponse)
+    def settings_page(request: Request) -> HTMLResponse:
+        return render(request, "settings.html", {
+            "nav": "settings", **settings_context(), "saved": request.query_params.get("saved") == "1",
+        })
+
+    @app.post("/settings", response_class=HTMLResponse)
+    def settings_save(request: Request, base_url: str = Form(""), model: str = Form(""),
+                      api_key: str = Form("")) -> HTMLResponse:
+        try:
+            ai_service.save_config(base_url, model, api_key)
+        except DomainError as exc:
+            return render(request, "settings.html", {
+                "nav": "settings", **settings_context(), "error": str(exc),
+                "base_url": base_url, "model": model,
+            }, 422)
+        return render(request, "settings.html", {
+            "nav": "settings", **settings_context(), "saved": True,
+        })
+
     @app.post("/reviews")
     def review_create(request: Request, repo_path: str = Form(""), base_ref: str = Form("HEAD~1"),
                       head_ref: str = Form("HEAD"), title: str = Form("")) -> Response:
@@ -67,7 +97,11 @@ def create_app(db_path: str | None = None, git: Any = None) -> FastAPI:
         review = store.get(review_id)
         if not review:
             return error(request, "这份评审不存在。", 404, "找不到评审")
-        return render(request, "review_detail.html", {"review": review, "nav": "reviews"})
+        return render(request, "review_detail.html", {
+            "review": review, "nav": "reviews",
+            "ai_tasks": store.list_ai_tasks(review_id),
+            "ai_config": config_summary(store.get_ai_config(with_secret=True)),
+        })
 
     @app.post("/reviews/{review_id}/check/{index}")
     def review_check(review_id: str, index: int, done: str = Form("")) -> Response:
@@ -85,6 +119,81 @@ def create_app(db_path: str | None = None, git: Any = None) -> FastAPI:
         body = ReviewService.export_markdown(review)
         return Response(body, media_type="text/markdown",
                         headers={"Content-Disposition": f'attachment; filename="{review_id}.md"'})
+
+    def task_context(review_id: str, task_id: str, error_message: str = "") -> dict | None:
+        task = store.get_ai_task(task_id)
+        if not task or task["review_id"] != review_id:
+            return None
+        review = store.get(review_id)
+        if not review:
+            return None
+        return {
+            "review": review, "task": task, "nav": "reviews", "ai_error": error_message,
+            "config_changed": ai_service.config_changed(task) if task["status"] == "awaiting_confirmation" else False,
+        }
+
+    @app.post("/reviews/{review_id}/ai/preview")
+    def ai_preview(request: Request, review_id: str) -> Response:
+        try:
+            task = ai_service.preview(review_id)
+        except DomainError as exc:
+            review = store.get(review_id)
+            if not review:
+                return error(request, "这份评审不存在。", 404, "找不到评审")
+            return render(request, "review_detail.html", {
+                "review": review, "nav": "reviews", "ai_error": str(exc),
+                "ai_tasks": store.list_ai_tasks(review_id),
+                "ai_config": config_summary(store.get_ai_config(with_secret=True)),
+            }, 422)
+        return RedirectResponse(f"/reviews/{review_id}/ai/tasks/{task['id']}", status_code=303)
+
+    @app.get("/reviews/{review_id}/ai/tasks/{task_id}", response_class=HTMLResponse)
+    def ai_task_page(request: Request, review_id: str, task_id: str) -> HTMLResponse:
+        context = task_context(review_id, task_id)
+        if context is None:
+            return error(request, "这个 AI 任务不存在。", 404, "找不到任务")
+        return render(request, "ai_task.html", context)
+
+    @app.post("/reviews/{review_id}/ai/tasks/{task_id}/confirm")
+    def ai_task_confirm(request: Request, review_id: str, task_id: str) -> Response:
+        try:
+            ai_service.confirm(review_id, task_id)
+        except DomainError as exc:
+            context = task_context(review_id, task_id, str(exc))
+            if context is None:
+                return error(request, "这个 AI 任务不存在。", 404, "找不到任务")
+            return render(request, "ai_task.html", context, 409)
+        return RedirectResponse(f"/reviews/{review_id}/ai/tasks/{task_id}", status_code=303)
+
+    @app.post("/reviews/{review_id}/ai/tasks/{task_id}/cancel")
+    def ai_task_cancel(request: Request, review_id: str, task_id: str) -> Response:
+        try:
+            ai_service.cancel(review_id, task_id)
+        except DomainError as exc:
+            context = task_context(review_id, task_id, str(exc))
+            if context is None:
+                return error(request, "这个 AI 任务不存在。", 404, "找不到任务")
+            return render(request, "ai_task.html", context, 409)
+        return RedirectResponse(f"/reviews/{review_id}/ai/tasks/{task_id}", status_code=303)
+
+    @app.post("/reviews/{review_id}/ai/tasks/{task_id}/resume")
+    def ai_task_resume(request: Request, review_id: str, task_id: str) -> Response:
+        try:
+            ai_service.resume(review_id, task_id)
+        except DomainError as exc:
+            context = task_context(review_id, task_id, str(exc))
+            if context is None:
+                return error(request, "这个 AI 任务不存在。", 404, "找不到任务")
+            return render(request, "ai_task.html", context, 409)
+        return RedirectResponse(f"/reviews/{review_id}/ai/tasks/{task_id}", status_code=303)
+
+    @app.get("/reviews/{review_id}/ai/tasks/{task_id}/state")
+    def ai_task_state(review_id: str, task_id: str) -> Response:
+        task = store.get_ai_task(task_id)
+        if not task or task["review_id"] != review_id:
+            return JSONResponse({"error": "任务不存在"}, status_code=404)
+        return JSONResponse(task)
+
 
     @app.get("/help", response_class=HTMLResponse)
     def help_page(request: Request) -> HTMLResponse:

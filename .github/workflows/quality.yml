@@ -68,9 +68,19 @@ jobs:
       - run: uv run --locked --extra dev playwright install --with-deps chromium
       - name: Create a real demo repository
         run: uv run --locked --extra dev python scripts/make_fixture.py
+      - name: Serve a deterministic OpenAI-compatible stub
+        run: |
+          uv run --locked --extra dev python scripts/fake_model.py 8052 > artifacts/fake-model.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8052/health > /dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat artifacts/fake-model.log
+          exit 1
       - name: Serve the workbench
         env:
           CHANGE_GUARD_DB: artifacts/ui.db
+          CHANGE_GUARD_SECRET: artifacts/secret.key
         run: |
           mkdir -p artifacts/ui
           uv run --locked --extra dev uvicorn change_guard.iface.web:create_app --factory --host 127.0.0.1 --port 8051 > artifacts/ui-server.log 2>&1 &
@@ -83,6 +93,7 @@ jobs:
       - name: Exercise the form and capture four widths
         env:
           CHANGE_GUARD_BASE_URL: http://127.0.0.1:8051
+          FAKE_MODEL_BASE_URL: http://127.0.0.1:8052/v1
         run: uv run --locked --extra dev python scripts/capture_ui.py
       - uses: actions/upload-artifact@v4
         if: always()
@@ -93,6 +104,7 @@ jobs:
             artifacts/demo.json
             artifacts/review-export.md
             artifacts/ui-server.log
+            artifacts/fake-model.log
 
 
 

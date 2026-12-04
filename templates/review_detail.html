@@ -93,4 +93,43 @@
     {% endfor %}
   </div>
 </section>
+
+{% set task_labels = {'awaiting_confirmation': '待确认', 'queued': '排队中', 'running': '调用中', 'succeeded': '已完成', 'failed': '失败', 'cancelled': '已取消', 'interrupted': '已中断'} %}
+<section class="section ai-review-section">
+  <div class="section-head"><h2>05 / AI REVIEW</h2><span>{{ ai_tasks|length }} 个任务</span></div>
+  {% if ai_error %}<div class="alert">{{ ai_error }}</div>{% endif %}
+  <div class="ai-review-head">
+    <div>
+      <p>AI 复核只读取本卷宗的规则结论、影响链和变更文件片段。先生成预览，确认发送范围和配置版本后才调用模型；结论与规则分开显示，不替代人工判断。</p>
+      {% if ai_config.configured %}
+      <p class="mono muted">连接 v{{ ai_config.version }} · {{ ai_config.model }} · Key ••••{{ ai_config.key_last4 }} · 指纹 {{ ai_config.fingerprint[:12] }}</p>
+      {% else %}
+      <p class="mono muted">尚未保存模型连接。</p>
+      {% endif %}
+    </div>
+    <div class="actions">
+      {% if ai_config.configured %}
+      <form method="post" action="/reviews/{{ review.id }}/ai/preview"><button class="btn" type="submit">生成 AI 复核预览</button></form>
+      {% else %}
+      <a class="btn" href="/settings">先设置模型</a>
+      {% endif %}
+    </div>
+  </div>
+  {% if ai_tasks %}
+  <div class="task-list">
+    {% for task in ai_tasks %}
+    <a class="task-row" href="/reviews/{{ review.id }}/ai/tasks/{{ task.id }}">
+      <span class="status-pill {{ task.status }}">{{ task_labels.get(task.status, task.status) }}</span>
+      <span class="mono">{{ task.id }}</span>
+      <span>{{ task.model }}</span>
+      <span class="mono">{{ task.calls_used }}/{{ task.budget_calls }} calls</span>
+      <span class="mono">{{ task.created_at }}</span>
+      <span class="task-go">打开 →</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="panel-empty">还没有 AI 任务。预览不会发网络请求。</p>
+  {% endif %}
+</section>
 {% endblock %}

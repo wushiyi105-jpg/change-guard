@@ -59,7 +59,59 @@ def main() -> None:
         page.reload()
         shot(page, "detail-360.png")
 
-        exported = page.request.get(page.url + "/export")
+        page.set_viewport_size({"width": 1280, "height": 1100})
+        page.goto(base_url + "/settings")
+        page.fill("#base_url", os.environ.get("FAKE_MODEL_BASE_URL", "http://127.0.0.1:8052/v1"))
+        page.fill("#model", "fake-model")
+        page.fill("#api_key", "sk-ci-fake-1234")
+        page.click("button[type=submit]")
+        assert "配置已保存" in page.inner_text("body")
+        shot(page, "settings-1280.png")
+
+        page.goto(flow["review_url"])
+        page.click("form[action$='/ai/preview'] button")
+        page.wait_for_url("**/ai/tasks/ait_*")
+        page.wait_for_load_state("networkidle")
+        assert "待确认" in page.inner_text("body")
+        assert "不会执行目标代码" in page.inner_text("body")
+        flow["ai_task_url"] = page.url
+        shot(page, "ai-awaiting-1280.png")
+        page.set_viewport_size({"width": 360, "height": 900})
+        page.reload()
+        shot(page, "ai-awaiting-360.png")
+
+        page.set_viewport_size({"width": 1280, "height": 1100})
+        page.reload()
+        page.click("form[action$='/confirm'] button")
+        page.wait_for_load_state("networkidle")
+        for _ in range(40):
+            body = page.inner_text("body")
+            if "已完成" in body:
+                break
+            page.wait_for_timeout(500)
+            page.reload()
+            page.wait_for_load_state("networkidle")
+        else:
+            raise AssertionError("AI task did not finish")
+        assert "工具计划与观察" in body
+        assert "判断" in body
+        state = page.request.get(flow["ai_task_url"] + "/state").json()
+        flow["ai_calls_used"] = state["calls_used"]
+        flow["ai_status"] = state["status"]
+        flow["ai_judgments"] = len(state["result"]["judgments"])
+        flow["ai_tool_observations"] = len(state["result"]["tool_observations"])
+        shot(page, "ai-result-1280.png")
+        page.set_viewport_size({"width": 768, "height": 1000})
+        page.reload()
+        shot(page, "ai-result-768.png")
+        page.set_viewport_size({"width": 390, "height": 900})
+        page.reload()
+        shot(page, "ai-result-390.png")
+        page.set_viewport_size({"width": 360, "height": 900})
+        page.reload()
+        shot(page, "ai-result-360.png")
+
+        exported = page.request.get(flow["review_url"] + "/export")
         assert exported.status == 200
         body = exported.text()
         assert "验证清单" in body

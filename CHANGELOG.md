@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0 — 2026-12-04
+
+- Add a BYOK OpenAI-compatible review layer without a vendor SDK.
+- Encrypt the model key with a local Fernet secret and store only ciphertext in SQLite.
+- Preview records the send scope and configuration fingerprint without network calls; confirm rejects a changed configuration.
+- Two-round model task: JSON judgment/explanation/suggestion, up to three read-only tools, then feedback/revised checklist/uncertainties.
+- Add leased task claiming, atomic call reservation, cancellation, resume and owner-guarded idempotent finalisation.
+- Add model settings, AI task pages, review-detail AI section, four-width responsive styles and a deterministic fake model for CI.
+- Add AI tests for key handling, config binding, success, cancel/resume, store guards and malformed model output.
+
 ## 0.1.0 — 2026-12-04
 
 - Start Change Guard as the second project in the next24 batch.
