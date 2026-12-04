@@ -1,0 +1,29 @@
+"""Boundary for read-only git access and review persistence."""
+
+from __future__ import annotations
+
+from typing import Protocol
+
+from change_guard.domain.records import Review
+
+
+class GitPort(Protocol):
+    def resolve(self, repo_path: str, ref: str) -> str: ...
+
+    def diff(self, repo_path: str, base_sha: str, head_sha: str) -> str: ...
+
+    def show(self, repo_path: str, sha: str, path: str) -> str | None: ...
+
+    def python_files(self, repo_path: str, sha: str) -> list[str]: ...
+
+
+class ReviewStorePort(Protocol):
+    def init(self) -> None: ...
+
+    def save(self, review: Review) -> None: ...
+
+    def get(self, review_id: str) -> dict | None: ...
+
+    def list(self) -> list[dict]: ...
+
+    def set_check(self, review_id: str, index: int, done: bool) -> bool: ...

@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}{{ review.title }} — Change Guard{% endblock %}
+{% block content %}
+<section class="docket-head">
+  <div>
+    <p class="kicker">INSPECTION DOCKET / {{ review.id|upper }}</p>
+    <h1>{{ review.title }}</h1>
+    <p class="mono path-line">{{ review.repo_path }}</p>
+    <p class="mono muted">{{ review.base_sha[:12] }} → {{ review.head_sha[:12] }} · {{ review.created_at[:19] }} UTC</p>
+  </div>
+  <div class="docket-actions">
+    <span class="risk big {{ review.risk }}">{{ review.risk|upper }}</span>
+    <a class="btn ghost" href="/reviews/{{ review.id }}/export">导出 Markdown</a>
+  </div>
+</section>
+
+<section class="summary-strip">
+  <div><b>{{ review.summary.files }}</b><span>变更文件</span></div>
+  <div><b>+{{ review.summary.additions }}</b><span>新增行</span></div>
+  <div><b>-{{ review.summary.deletions }}</b><span>删除行</span></div>
+  <div><b>{{ review.summary.impacts }}</b><span>反向依赖</span></div>
+  <div><b>{{ review.summary.high }}</b><span>高风险意见</span></div>
+  <div><b>{{ review.summary.python_scanned }}</b><span>扫描 Python</span></div>
+</section>
+
+<div class="workbench">
+  <section class="panel diff-panel">
+    <div class="panel-head"><h2>01 / DIFF</h2><span>{{ review.summary.files }} files</span></div>
+    {% for file in review.files %}
+    <article class="file-block">
+      <header><span class="status {{ file.status }}">{{ file.status|upper }}</span><b class="mono">{{ file.path }}</b><span class="mono add">+{{ file.additions }}</span><span class="mono del">-{{ file.deletions }}</span></header>
+      {% if file.binary %}<p class="binary">二进制文件，未展开内容。</p>{% endif %}
+      {% for hunk in file.hunks %}
+      <div class="hunk">
+        <div class="hunk-head mono">{{ hunk.header }}</div>
+        {% for line in hunk.lines %}
+        <div class="diff-line {{ line.kind }}">
+          <span class="ln">{{ line.old_line or '' }}</span><span class="ln">{{ line.new_line or '' }}</span><span class="sign">{% if line.kind == 'add' %}+{% elif line.kind == 'remove' %}-{% else %} {% endif %}</span><span class="code">{{ line.text if line.text else ' ' }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      {% endfor %}
+    </article>
+    {% endfor %}
+  </section>
+
+  <aside class="side-stack">
+    <section class="panel">
+      <div class="panel-head"><h2>02 / IMPACT</h2><span>static import</span></div>
+      {% if review.impacts %}
+      <ol class="impact-list">
+        {% for item in review.impacts %}
+        <li><span class="distance">D{{ item.distance }}</span><div><b class="mono">{{ item.path }}:{{ item.line }}</b><p>{{ item.evidence }}</p><span class="via">via {{ item.via }}</span></div></li>
+        {% endfor %}
+      </ol>
+      {% else %}
+      <p class="panel-empty">没有找到静态反向依赖。动态导入、入口脚本和外部调用仍需人工确认。</p>
+      {% endif %}
+    </section>
+
+    <section class="panel" id="checklist">
+      <div class="panel-head"><h2>03 / CHECKLIST</h2><span>{{ review.checklist|selectattr('done')|list|length }}/{{ review.checklist|length }}</span></div>
+      <ul class="check-list">
+        {% for item in review.checklist %}
+        <li class="{{ 'done' if item.done else '' }}">
+          <form method="post" action="/reviews/{{ review.id }}/check/{{ loop.index0 }}">
+            <button class="check-box" name="done" value="{{ '0' if item.done else '1' }}" aria-label="切换检查项">{{ '✓' if item.done else '' }}</button>
+          </form>
+          <div><b>{{ item.text }}</b><p>{{ item.reason }}</p></div>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+  </aside>
+</div>
+
+<section class="section findings-section">
+  <div class="section-head"><h2>04 / FINDINGS</h2><span>{{ review.findings|length }} 条</span></div>
+  <div class="finding-grid">
+    {% for finding in review.findings %}
+    <article class="finding {{ finding.severity }}">
+      <div class="finding-top"><span class="risk {{ finding.severity }}">{{ finding.severity|upper }}</span><span class="mono">{{ finding.id }}</span></div>
+      <h3>{{ finding.title }}</h3>
+      <p>{{ finding.detail }}</p>
+      {% if finding.evidence %}
+      <div class="evidence">
+        {% for item in finding.evidence %}
+        <div><span class="mono">{{ item.path }}:{{ item.line }}</span><span class="side">{{ item.side }}</span><code>{{ item.text }}</code></div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

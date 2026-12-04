@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}评审卷宗 — Change Guard{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div><p class="kicker">REVIEW LEDGER</p><h1>评审卷宗</h1><p class="lede">每张卷宗对应一次真实的两个提交之间的 diff；结论是规则推导，不是验收通过。</p></div>
+  <a class="btn" href="/reviews/new">新建检查</a>
+</section>
+{% if reviews %}
+<div class="docket-list">
+  {% for item in reviews %}
+  <a class="docket" href="/reviews/{{ item.id }}">
+    <div class="docket-no">{{ loop.index|string|rjust(3, '0') }}</div>
+    <div class="docket-main"><h3>{{ item.title }}</h3><p class="mono">{{ item.repo_path }}</p></div>
+    <div class="docket-meta"><span class="risk {{ item.risk }}">{{ item.risk|upper }}</span><span>{{ item.summary.files }} 文件</span><span>+{{ item.summary.additions }}/-{{ item.summary.deletions }}</span><span>{{ item.summary.impacts }} 影响</span></div>
+    <div class="docket-date mono">{{ item.created_at[:10] }}</div>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="empty"><b>卷宗还是空的。</b><p>先建一份，系统会把 diff、影响链和检查项一起落盘。</p></div>
+{% endif %}
+{% endblock %}

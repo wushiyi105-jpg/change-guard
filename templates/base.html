@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Change Guard{% endblock %}</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<a class="skip" href="#main">跳到主要内容</a>
+<header class="bar">
+  <a class="brand" href="/"><span class="brand-block">CG</span><span>CHANGE<br><b>GUARD</b></span></a>
+  <nav class="nav" aria-label="主导航">
+    <a href="/" class="{{ 'on' if nav == 'home' else '' }}">总览</a>
+    <a href="/reviews" class="{{ 'on' if nav == 'reviews' else '' }}">评审卷宗</a>
+    <a href="/reviews/new" class="{{ 'on' if nav == 'new' else '' }}">新建检查</a>
+    <a href="/help" class="{{ 'on' if nav == 'help' else '' }}">边界</a>
+  </nav>
+  <a class="stamp" href="/reviews/new">INSPECT<br>NOW</a>
+</header>
+<main id="main">{% block content %}{% endblock %}</main>
+<footer class="foot">
+  <div><b>CHANGE GUARD</b> / 只看静态差异，不执行目标仓库。</div>
+  <div>小米 · <a href="https://github.com/wushiyi105-jpg">@wushiyi105-jpg</a> · 17612850106</div>
+</footer>
+</body>
+</html>

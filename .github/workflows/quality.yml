@@ -1,0 +1,92 @@
+name: quality
+
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  source-map:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install uv==0.13.10
+      - run: uv sync --locked --extra dev
+      - name: Lint
+        run: uv run --locked --extra dev ruff check change_guard tests scripts
+      - name: Test diff, graph and workbench
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p artifacts
+          uv run --locked --extra dev python -m pytest -q --junitxml=artifacts/junit.xml | tee pytest.log
+      - name: Create a real review through the CLI
+        run: |
+          uv run --locked --extra dev python scripts/make_fixture.py
+          BASE=$(python -c "import json;print(json.load(open('artifacts/demo.json'))['base'])")
+          HEAD=$(python -c "import json;print(json.load(open('artifacts/demo.json'))['head'])")
+          uv run --locked --extra dev change-guard review artifacts/demo-repo "$BASE" "$HEAD" --title "CLI 示例"
+      - name: Start the real web entrypoint and check health
+        env:
+          CHANGE_GUARD_DB: artifacts/web.db
+        run: |
+          uv run --locked --extra dev uvicorn change_guard.iface.web:create_app --factory --host 127.0.0.1 --port 8051 > artifacts/uvicorn.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8051/ > /dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat artifacts/uvicorn.log
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: source-map-python-${{ matrix.python }}
+          path: |
+            artifacts/
+            pytest.log
+
+  ui-evidence:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install uv==0.13.10
+      - run: uv sync --locked --extra dev
+      - run: uv run --locked --extra dev playwright install --with-deps chromium
+      - name: Create a real demo repository
+        run: uv run --locked --extra dev python scripts/make_fixture.py
+      - name: Serve the workbench
+        env:
+          CHANGE_GUARD_DB: artifacts/ui.db
+        run: |
+          mkdir -p artifacts/ui
+          uv run --locked --extra dev uvicorn change_guard.iface.web:create_app --factory --host 127.0.0.1 --port 8051 > artifacts/ui-server.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8051/ > /dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat artifacts/ui-server.log
+          exit 1
+      - name: Exercise the form and capture four widths
+        env:
+          CHANGE_GUARD_BASE_URL: http://127.0.0.1:8051
+        run: uv run --locked --extra dev python scripts/capture_ui.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: change-guard-ui-evidence
+          path: |
+            artifacts/ui/
+            artifacts/demo.json
+            artifacts/review-export.md
+            artifacts/ui-server.log
+
+
+

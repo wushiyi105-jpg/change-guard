@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}新建检查 — Change Guard{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div><p class="kicker">NEW INSPECTION</p><h1>开一张检查单</h1><p class="lede">填本机 Git 仓库根目录与两个可解析修订。工具只读提交对象，不切换分支，不修改工作树。</p></div>
+</section>
+<div class="form-wrap">
+  <form method="post" action="/reviews" class="sheet-form">
+    {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+    <label for="repo_path">仓库根目录</label>
+    <input id="repo_path" name="repo_path" value="{{ repo_path or '' }}" placeholder="D:\work\my-project" required>
+    <p class="hint">必须是 Git 仓库根目录；子目录会被拒绝。</p>
+    <div class="two">
+      <div><label for="base_ref">起点修订</label><input id="base_ref" name="base_ref" value="{{ base_ref or 'HEAD~1' }}" required></div>
+      <div><label for="head_ref">终点修订</label><input id="head_ref" name="head_ref" value="{{ head_ref or 'HEAD' }}" required></div>
+    </div>
+    <p class="hint">支持分支、tag 或完整/短 SHA；服务端会先解析成完整提交 ID。</p>
+    <label for="title">卷宗标题（可选）</label>
+    <input id="title" name="title" value="{{ title or '' }}" placeholder="例如：订单取消接口重构" maxlength="160">
+    <div class="actions"><button class="btn" type="submit">生成检查单</button><a class="btn ghost" href="/reviews">取消</a></div>
+    <div class="caveat"><b>不会做什么：</b>不执行 `git checkout`、不跑目标测试、不装依赖、不调用模型。结果只覆盖 diff 与提交内 Python 静态 import。</div>
+  </form>
+  <aside class="side-note">
+    <h3>一张卷宗里会有什么</h3>
+    <ol><li>逐文件 diff 与行号</li><li>静态反向依赖和证据行</li><li>公开符号移除/签名变化</li><li>测试与验证清单</li></ol>
+    <p>规则命中越少，不代表风险越低。最终判断仍要读代码和跑目标仓库测试。</p>
+  </aside>
+</div>
+{% endblock %}

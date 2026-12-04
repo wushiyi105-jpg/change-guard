@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}使用边界 — Change Guard{% endblock %}
+{% block content %}
+<section class="page-head"><div><p class="kicker">SCOPE / LIMITS</p><h1>它能证明什么，不能证明什么</h1></div></section>
+<div class="prose">
+  <h2>做</h2>
+  <ul><li>读取两个提交之间的 unified diff。</li><li>在终点提交的 Python 文件中解析静态 import，反查变更模块的依赖方。</li><li>比较变更文件的公开顶层函数/类，标出移除与签名变化。</li><li>把风险、依据和验证动作存成可回访、可导出的卷宗。</li></ul>
+  <h2>不做</h2>
+  <ul><li>不执行目标仓库代码、测试、安装脚本或迁移。</li><li>不声称静态 import 等于运行时调用路径。</li><li>不解析动态 import、反射、字符串路由、配置驱动的调用。</li><li>不替代人工评审、类型检查、集成测试或安全审计。</li></ul>
+  <h2>数据</h2>
+  <p>卷宗存在本机 SQLite（默认 <code>data/change-guard.db</code>），只保存 diff、路径、静态证据和检查状态。没有账号系统，不适合直接暴露到公网。</p>
+</div>
+{% endblock %}

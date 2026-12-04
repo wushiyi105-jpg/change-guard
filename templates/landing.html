@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Change Guard — 改动影响检查{% endblock %}
+{% block content %}
+<section class="hero">
+  <div class="hero-copy">
+    <p class="kicker">LOCAL DIFF / STATIC IMPACT / REVIEW DOCKET</p>
+    <h1>别只看改了什么，<br>先看会碰到谁。</h1>
+    <p class="lede">把两个 Git 提交之间的 diff 变成一张可核对的检查单：文件、静态反向依赖、公开签名变化、缺失测试和逐条验证动作。所有依据都落在具体行。</p>
+    <div class="actions"><a class="btn" href="/reviews/new">开一张检查单</a><a class="btn ghost" href="/reviews">翻已存卷宗</a></div>
+  </div>
+  <div class="hero-sheet" aria-label="检查单示意">
+    <div class="sheet-head"><span>INSPECTION DOCKET</span><span>NO. 001</span></div>
+    <div class="sheet-line"><span>范围</span><b>base → head</b></div>
+    <div class="sheet-line"><span>影响</span><b>静态 import 反查</b></div>
+    <div class="sheet-line"><span>结论</span><b class="hot">HIGH / 2</b></div>
+    <div class="sheet-rule"></div>
+    <p>证据不足就不下结论。导入边不是运行路径，规则命中也不等于行为正确。</p>
+    <div class="sheet-sign">REVIEWED / 小米</div>
+  </div>
+</section>
+
+<section class="ledger">
+  <div class="ledger-stat"><b>{{ stats.reviews }}</b><span>已存卷宗</span></div>
+  <div class="ledger-stat"><b>{{ stats.high }}</b><span>高风险结论</span></div>
+  <div class="ledger-stat"><b>0</b><span>目标代码执行</span></div>
+  <div class="ledger-note">所有分析只读当前 Git 对象；不安装依赖、不运行测试、不读取仓库外文件。</div>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>最近检查</h2><a href="/reviews">全部 →</a></div>
+  {% if reviews %}
+  <div class="cards">
+    {% for item in reviews %}
+    <a class="card" href="/reviews/{{ item.id }}">
+      <div class="card-top"><span class="risk {{ item.risk }}">{{ item.risk|upper }}</span><span class="mono">{{ item.created_at[:16] }}</span></div>
+      <h3>{{ item.title }}</h3>
+      <p class="mono">{{ item.base_sha[:8] }} → {{ item.head_sha[:8] }}</p>
+      <div class="card-foot"><span>{{ item.summary.files }} 文件</span><span>+{{ item.summary.additions }}/-{{ item.summary.deletions }}</span><span>{{ item.summary.impacts }} 影响</span></div>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty"><b>还没有卷宗。</b><p>选一个本机 Git 仓库，给出两个提交，先跑第一张检查单。</p><a class="btn small" href="/reviews/new">新建检查</a></div>
+  {% endif %}
+</section>
+{% endblock %}
