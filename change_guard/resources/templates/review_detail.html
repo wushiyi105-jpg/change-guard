@@ -10,11 +10,22 @@
   </div>
   <div class="docket-actions">
     <span class="risk big {{ review.risk }}">{{ review.risk|upper }}</span>
-    <a class="btn" href="/reviews/{{ review.id }}/export">导出报告（默认 {{ 'JSON' if prefs.export_format == 'json' else 'Markdown' }}）</a>
+    <span class="status-pill {{ model_gate.state }}">{{ model_gate.label }}</span>
+    {% if model_gate.report_ready %}
+    <a class="btn" href="/reviews/{{ review.id }}/export">导出正式报告（默认 {{ 'JSON' if prefs.export_format == 'json' else 'Markdown' }}）</a>
     <a class="btn ghost" href="/reviews/{{ review.id }}/export?format=markdown">Markdown</a>
     <a class="btn ghost" href="/reviews/{{ review.id }}/export?format=json">JSON</a>
+    {% else %}
+    <span class="btn ghost" aria-disabled="true">正式报告锁定</span>
+    {% endif %}
   </div>
 </section>
+
+{% if model_gate.report_ready %}
+<div class="ok-alert page-alert"><b>正式报告已解锁：</b>{{ model_gate.message }}</div>
+{% else %}
+<div class="alert page-alert"><b>正式报告锁定：</b>{{ model_gate.message }} 规则事实只作确定性底稿，不能单独当作已完成评审。</div>
+{% endif %}
 
 <section class="summary-strip">
   <div><b>{{ review.summary.files }}</b><span>变更文件</span></div>
@@ -98,20 +109,22 @@
 
 {% set task_labels = {'awaiting_confirmation': '待确认', 'queued': '排队中', 'running': '调用中', 'succeeded': '已完成', 'failed': '失败', 'cancelled': '已取消', 'interrupted': '已中断'} %}
 <section class="section ai-review-section">
-  <div class="section-head"><h2>05 / AI REVIEW</h2><span>{{ ai_tasks|length }} 个任务</span></div>
+  <div class="section-head"><h2>05 / MODEL REVIEW GATE</h2><span>{{ ai_tasks|length }} 个任务</span></div>
   {% if ai_error %}<div class="alert">{{ ai_error }}</div>{% endif %}
   <div class="ai-review-head">
     <div>
-      <p>AI 复核只读取本卷宗的规则结论、影响链和变更文件片段。先生成预览，确认发送范围和配置版本后才调用模型；结论与规则分开显示，不替代人工判断。</p>
-      {% if ai_config.configured %}
+      <p>模型复核是正式报告的必选门禁，不是可选点评。先生成预览，确认发送范围和配置版本后才调用模型；只有一次经校验、非部分完成的模型任务成功，正式 Markdown/JSON 报告才会解锁。规则事实与模型结论分开显示，模型不替代人工判断。</p>
+      {% if model_gate.complete %}
+      <p class="mono muted">已解锁：{{ model_gate.complete.id }} · {{ model_gate.complete.model }} · v{{ model_gate.complete.config_version }} · {{ model_gate.complete.result.generated_at }}</p>
+      {% elif ai_config.configured %}
       <p class="mono muted">连接 v{{ ai_config.version }} · {{ ai_config.model }} · Key ••••{{ ai_config.key_last4 }} · 指纹 {{ ai_config.fingerprint[:12] }}</p>
       {% else %}
-      <p class="mono muted">尚未保存模型连接。</p>
+      <p class="mono muted">尚未保存模型连接；核心报告任务不可用。</p>
       {% endif %}
     </div>
     <div class="actions">
       {% if ai_config.configured %}
-      <form method="post" action="/reviews/{{ review.id }}/ai/preview"><button class="btn" type="submit">生成 AI 复核预览</button></form>
+      <form method="post" action="/reviews/{{ review.id }}/ai/preview"><button class="btn" type="submit">生成模型复核预览</button></form>
       {% else %}
       <a class="btn" href="/ai">先设置模型</a>
       {% endif %}
@@ -131,7 +144,7 @@
     {% endfor %}
   </div>
   {% else %}
-  <p class="panel-empty">还没有 AI 任务。预览不会发网络请求。</p>
+  <p class="panel-empty">还没有模型任务。预览不会发网络请求；完成一次完整模型复核前，正式报告保持锁定。</p>
   {% endif %}
 </section>
 {% endblock %}

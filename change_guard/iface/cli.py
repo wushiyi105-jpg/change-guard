@@ -30,7 +30,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("version", help="print version")
     args = parser.parse_args(argv)
     if args.command == "version":
-        print("0.2.2")
+        print("0.3.0")
         return 0
     if args.command != "review":
         parser.print_help()

@@ -215,6 +215,19 @@ class SQLiteReviewStore:
             """), {"review_id": review_id, "limit": limit}).fetchall()
         return [self._public_task(row) for row in rows]
 
+    def latest_complete_ai_task(self, review_id: str) -> dict | None:
+        """Return the newest succeeded non-partial task that can unlock a formal report."""
+        with self._connection() as connection:
+            rows = connection.execute(text("""
+                SELECT * FROM ai_tasks WHERE review_id=:review_id AND status='succeeded'
+                ORDER BY created_at DESC
+            """), {"review_id": review_id}).fetchall()
+        for row in rows:
+            task = self._public_task(row)
+            if task and task.get("result") and not task["result"].get("partial"):
+                return task
+        return None
+
     def confirm_ai_task(self, task_id: str, config_version: int, fingerprint: str, now: str) -> bool:
         with self._connection() as connection:
             result = connection.execute(text("""

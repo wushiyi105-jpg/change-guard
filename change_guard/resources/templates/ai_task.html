@@ -7,7 +7,7 @@
 {% set task_label = '部分完成' if is_partial else labels.get(task.status, task.status) %}
 <section class="docket-head">
   <div>
-    <p class="kicker">AI REVIEW / {{ task.id|upper }}</p>
+    <p class="kicker">MODEL REVIEW / {{ task.id|upper }}</p>
     <h1>{{ review.title }}</h1>
     <p class="mono muted">{{ review.base_sha[:12] }} → {{ review.head_sha[:12] }} · {{ task.model }} · Key ••••{{ task.key_last4 }}</p>
   </div>

@@ -18,12 +18,12 @@
     <label for="title">卷宗标题（可选）</label>
     <input id="title" name="title" value="{{ title or '' }}" placeholder="例如：订单取消接口重构" maxlength="160">
     <div class="actions"><button class="btn" type="submit">生成检查单</button><a class="btn ghost" href="/reviews">取消</a></div>
-    <div class="caveat"><b>不会做什么：</b>不执行 `git checkout`、不跑目标测试、不装依赖、不调用模型。结果只覆盖 diff 与提交内 Python 静态 import。</div>
+    <div class="caveat"><b>不会做什么：</b>不执行 `git checkout`、不跑目标测试、不装依赖；创建时只生成确定性规则底稿，不调用模型。正式报告必须再完成一次经确认的模型复核。</div>
   </form>
   <aside class="side-note">
     <h3>一张卷宗里会有什么</h3>
-    <ol><li>逐文件 diff 与行号</li><li>静态反向依赖和证据行</li><li>公开符号移除/签名变化</li><li>测试与验证清单</li></ol>
-    <p>规则命中越少，不代表风险越低。最终判断仍要读代码和跑目标仓库测试。</p>
+    <ol><li>逐文件 diff 与行号</li><li>静态反向依赖和证据行</li><li>公开符号移除/签名变化</li><li>模型复核结论与验证清单</li></ol>
+    <p>规则命中越少，不代表风险越低。没有完成模型复核时，正式报告保持锁定。</p>
   </aside>
 </div>
 {% endblock %}

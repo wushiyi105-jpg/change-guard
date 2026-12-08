@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 — 2026-12-08
+
+- Make a complete, validated model review a mandatory gate for the formal Markdown/JSON report. Rule findings alone remain reviewable facts but cannot be exported as a finished report.
+- Add a visible gate state on the docket: model unavailable, waiting for review, pending, failed, partial, or complete; the export route returns 409 unless a non-partial succeeded task exists.
+- Put validated model judgments, explanations, suggestions, tool feedback, revised checklist and uncertainties into the formal report, kept separate from deterministic rule facts.
+- Add regression tests and synthetic-model UI evidence for locked-before-review and unlocked-after-review exports.
+
 ## 0.2.2 — 2026-12-04
 
 - Gate every task model request on a fresh saved-config snapshot: non-empty Key, matching version/fingerprint, and one atomic budget reservation in the same checked update. Deleting or replacing a Key stops all following requests.

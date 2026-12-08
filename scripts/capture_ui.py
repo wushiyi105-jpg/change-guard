@@ -59,6 +59,11 @@ def main() -> None:
         page.reload()
         shot(page, "detail-360.png")
 
+        locked = page.request.get(flow["review_url"] + "/export")
+        assert locked.status == 409
+        assert "正式报告锁定" in locked.text()
+        flow["locked_export_status"] = locked.status
+
         page.set_viewport_size({"width": 1280, "height": 1100})
         page.goto(base_url + "/ai")
         page.fill("#base_url", os.environ.get("FAKE_MODEL_BASE_URL", "http://127.0.0.1:8052/v1"))
@@ -125,9 +130,17 @@ def main() -> None:
         page.reload()
         shot(page, "ai-result-360.png")
 
+        page.set_viewport_size({"width": 1280, "height": 1100})
+        page.goto(flow["review_url"])
+        page.wait_for_load_state("networkidle")
+        assert "正式报告已解锁" in page.inner_text("body")
+        flow["model_gate"] = "complete"
+        shot(page, "detail-model-ready-1280.png")
+
         exported = page.request.get(flow["review_url"] + "/export")
         assert exported.status == 200
         body = exported.text()
+        assert "正式结论（模型复核）" in body
         assert "验证清单" in body
         (ARTIFACTS / "review-export.md").write_text(body, encoding="utf-8")
         flow["export_bytes"] = len(body.encode("utf-8"))

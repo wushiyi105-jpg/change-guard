@@ -14,6 +14,7 @@ from change_guard.adapters.crypto import SecretBox
 from change_guard.adapters.db import SQLiteReviewStore
 from change_guard.adapters.git_cli import GitCLI
 from change_guard.app.ai_review import AIReviewService, config_summary, now_iso
+from change_guard.app.model_gate import build_gate, model_review_payload
 from change_guard.app.reviews import ReviewService
 from change_guard.domain.errors import DomainError, NotFound
 from change_guard.paths import DATA_ROOT, STATIC_DIR, TEMPLATES_DIR
@@ -21,7 +22,7 @@ from change_guard.paths import DATA_ROOT, STATIC_DIR, TEMPLATES_DIR
 
 def create_app(db_path: str | None = None, git: Any = None, secret_path: str | None = None,
                model: Any = None) -> FastAPI:
-    app = FastAPI(title="Change Guard", version="0.2.2")
+    app = FastAPI(title="Change Guard", version="0.3.0")
     store = SQLiteReviewStore(db_path or os.environ.get(
         "CHANGE_GUARD_DB", str(DATA_ROOT / "change-guard.db")))
     store.init()
@@ -61,6 +62,19 @@ def create_app(db_path: str | None = None, git: Any = None, secret_path: str | N
 
     def settings_context() -> dict:
         return {"config": config_summary(store.get_ai_config(with_secret=True))}
+
+    def review_context(review: dict, ai_error: str = "") -> dict:
+        tasks = store.list_ai_tasks(review["id"], 50)
+        config = config_summary(store.get_ai_config(with_secret=True))
+        return {
+            "review": review, "nav": "reviews", "ai_error": ai_error,
+            "ai_tasks": tasks[:6], "ai_config": config,
+            "prefs": store.get_preferences(),
+            "model_gate": build_gate(
+                tasks, bool(config.get("configured")),
+                store.latest_complete_ai_task(review["id"]),
+            ),
+        }
 
     @app.get("/profile", response_class=HTMLResponse)
     def profile_page(request: Request) -> HTMLResponse:
@@ -153,12 +167,7 @@ def create_app(db_path: str | None = None, git: Any = None, secret_path: str | N
         review = store.get(review_id)
         if not review:
             return error(request, "这份评审不存在。", 404, "找不到评审")
-        return render(request, "review_detail.html", {
-            "review": review, "nav": "reviews",
-            "ai_tasks": store.list_ai_tasks(review_id),
-            "ai_config": config_summary(store.get_ai_config(with_secret=True)),
-            "prefs": store.get_preferences(),
-        })
+        return render(request, "review_detail.html", review_context(review))
 
     @app.post("/reviews/{review_id}/check/{index}")
     def review_check(review_id: str, index: int, done: str = Form("")) -> Response:
@@ -173,17 +182,23 @@ def create_app(db_path: str | None = None, git: Any = None, secret_path: str | N
         review = store.get(review_id)
         if not review:
             return Response("评审不存在", status_code=404)
+        model_task = store.latest_complete_ai_task(review_id)
+        if not model_task:
+            context = review_context(review)
+            context["ai_error"] = ""
+            return render(request, "review_detail.html", context, 409)
         prefs = store.get_preferences()
         requested = request.query_params.get("format", "")
         export_format = requested if requested in {"markdown", "json"} else prefs["export_format"]
         display_name = prefs["display_name"]
         role = prefs["role"]
+        model_review = model_review_payload(model_task)
         if export_format == "json":
-            body = ReviewService.export_json(review, display_name, role)
+            body = ReviewService.export_json(review, display_name, role, model_review)
             media_type = "application/json"
             filename = f"{review_id}.json"
         else:
-            body = ReviewService.export_markdown(review, display_name, role)
+            body = ReviewService.export_markdown(review, display_name, role, model_review)
             media_type = "text/markdown"
             filename = f"{review_id}.md"
         return Response(body, media_type=media_type,
@@ -209,12 +224,7 @@ def create_app(db_path: str | None = None, git: Any = None, secret_path: str | N
             review = store.get(review_id)
             if not review:
                 return error(request, "这份评审不存在。", 404, "找不到评审")
-            return render(request, "review_detail.html", {
-                "review": review, "nav": "reviews", "ai_error": str(exc),
-                "ai_tasks": store.list_ai_tasks(review_id),
-                "ai_config": config_summary(store.get_ai_config(with_secret=True)),
-                "prefs": store.get_preferences(),
-            }, 422)
+            return render(request, "review_detail.html", review_context(review, str(exc)), 422)
         return RedirectResponse(f"/reviews/{review_id}/ai/tasks/{task['id']}", status_code=303)
 
     @app.get("/reviews/{review_id}/ai/tasks/{task_id}", response_class=HTMLResponse)
