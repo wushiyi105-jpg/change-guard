@@ -1,6 +1,13 @@
 # Build status
 
-版本：`0.3.0`（正式报告模型门禁）。状态：**代码已实现，等待本轮推送后的同 SHA CI；此前 0.2.2 的历史 CI 与证据继续保留，不移动旧 tag，不写成整组已验收。**
+版本：`0.3.0`（正式报告模型门禁）。状态：**功能提交 `0d9177d` 的同 SHA 远端 CI 已通过（run `48077314115`，三个 job success）；本次文档回写不改变实现。此前 0.2.2 的历史 CI 与证据继续保留，不移动旧 tag，不写成整组已验收。**
+
+## 0.3.0 同 SHA CI
+
+- 功能提交：`0d9177daf05e1511a0b217a9301ba560f211dadb`
+- CI：<https://github.com/wushiyi105-jpg/change-guard/actions/runs/48077314115>，`source-map (3.10)`、`source-map (3.12)`、`ui-evidence` 全 success。
+- JUnit：Python 3.10 与 3.12 各 36 例、0 失败。
+- UI evidence：17 PNG + `ui-flow.json`；创建后导出 409，完整模型复核后导出 200。
 
 ## 0.3.0 正式报告模型门禁（本轮）
 
