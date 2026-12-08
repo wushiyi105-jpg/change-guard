@@ -22,7 +22,7 @@ from change_guard.paths import DATA_ROOT, STATIC_DIR, TEMPLATES_DIR
 
 def create_app(db_path: str | None = None, git: Any = None, secret_path: str | None = None,
                model: Any = None) -> FastAPI:
-    app = FastAPI(title="Change Guard", version="0.3.0")
+    app = FastAPI(title="Change Guard", version="0.3.1")
     store = SQLiteReviewStore(db_path or os.environ.get(
         "CHANGE_GUARD_DB", str(DATA_ROOT / "change-guard.db")))
     store.init()

@@ -73,6 +73,8 @@ class FakeModelHandler(BaseHTTPRequestHandler):
             content = json.dumps(action, ensure_ascii=False)
         elif feedback_call:
             content = json.dumps(FEEDBACK, ensure_ascii=False)
+        elif self.server.first_override is not None:
+            content = json.dumps(self.server.first_override, ensure_ascii=False)
         else:
             first = json.loads(json.dumps(FIRST, ensure_ascii=False))
             path_match = re.search(r"## 变更文件\n- ([^\s]+) \[", text)
@@ -105,6 +107,7 @@ def fake_model():
     server.requests = []
     server.step_actions = []
     server.first_tool_plan = None
+    server.first_override = None
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     server.base_url = f"http://127.0.0.1:{server.server_port}/v1"

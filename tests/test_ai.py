@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import json
 import sqlite3
 import time
 
+import pytest
 from fastapi.testclient import TestClient
 
 from change_guard.adapters.db import SQLiteReviewStore
+from change_guard.app.ai_review import normalize_first
+from change_guard.domain.errors import ModelFailure
 from change_guard.iface.web import create_app
 
 from conftest import make_repo, wait_task
@@ -33,6 +37,84 @@ def preview_and_confirm(client: TestClient, review_url: str) -> str:
     confirm = client.post(f"{task_url}/confirm", follow_redirects=False)
     assert confirm.status_code == 303, confirm.text
     return task_url
+
+
+def test_normalize_first_requires_substantive_content():
+    review = {"findings": [{"id": "signature-1"}]}
+    for payload in (
+        {"generate": [{}]},
+        {"generate": [{"title": "   ", "detail": "", "checklist": ["仍有一个动作"]}]},
+        {
+            "judge": [{"finding_id": "signature-1", "reason": "   "}],
+            "explain": [{"path": "app.py", "why": ""}],
+            "generate": [{"title": "空", "detail": "  "}],
+        },
+        {
+            "judge": [{"finding_id": "missing", "reason": "看似有理由但没有有效引用"}],
+            "explain": [{"path": "", "why": "没有业务路径"}],
+        },
+    ):
+        with pytest.raises(ModelFailure, match="实质内容"):
+            normalize_first(json.dumps(payload, ensure_ascii=False), review)
+
+    no_issue = normalize_first(json.dumps({
+        "generate": [{
+            "title": "本次改动未发现新增阻断风险",
+            "detail": "依据本次 diff 与静态影响链，现有调用方已同步；运行时仍需按验证清单确认。",
+            "checklist": [],
+        }],
+    }, ensure_ascii=False), review)
+    assert no_issue["suggestions"][0]["title"] == "本次改动未发现新增阻断风险"
+    assert no_issue["suggestions"][0]["detail"]
+
+
+def test_empty_model_output_keeps_report_locked_then_retry_unlocks(tmp_path, fake_model):
+    fake_model.first_override = {"generate": [{}]}
+    app = create_app(db_path=str(tmp_path / "ai.db"), secret_path=str(tmp_path / "secret.key"))
+    with TestClient(app) as client:
+        save_config(client, fake_model.base_url)
+        review_url = setup_review(client, tmp_path)
+        review_id = review_url.rsplit("/", 1)[-1]
+        task_url = preview_and_confirm(client, review_url)
+        task = wait_task(client, f"{task_url}/state", {"failed", "succeeded"})
+        assert task["status"] == "failed", task
+        assert "实质内容" in task["error"]
+        assert task["result"] is None
+        assert app.state.store.latest_complete_ai_task(review_id) is None
+        blocked = client.get(f"{review_url}/export?format=json")
+        assert blocked.status_code == 409
+        assert "正式报告锁定" in blocked.text
+
+        fake_model.first_override = None
+        retry_url = preview_and_confirm(client, review_url)
+        retry = wait_task(client, f"{retry_url}/state", {"failed", "succeeded"})
+        assert retry["status"] == "succeeded", retry
+        assert retry["result"]["partial"] is False
+        exported = client.get(f"{review_url}/export?format=json")
+        assert exported.status_code == 200
+        payload = json.loads(exported.text)
+        assert payload["finalized"] is True
+        assert payload["model_gate"]["task_id"] == retry["id"]
+
+
+def test_latest_complete_task_rejects_legacy_empty_result(tmp_path):
+    store = SQLiteReviewStore(tmp_path / "legacy.db")
+    store.init()
+    now = "2026-12-08T00:00:00+00:00"
+    store.create_ai_task({
+        "id": "ait_legacy_empty", "review_id": "rev_empty", "status": "succeeded",
+        "base_url": "http://127.0.0.1:8052/v1", "model": "fake-1",
+        "key_ciphertext": "cipher", "key_last4": "1234",
+        "config_version": 1, "config_fingerprint": "fp", "scope_json": "{}",
+        "budget_calls": 5, "calls_used": 1, "max_attempts": 3, "attempts": 1,
+        "lease_owner": None, "lease_expires": None, "cancel_requested": 0,
+        "result_json": json.dumps({
+            "generated_at": now, "judgments": [], "explanations": [],
+            "suggestions": [{}], "partial": False,
+        }),
+        "error": None, "created_at": now, "updated_at": now,
+    })
+    assert store.latest_complete_ai_task("rev_empty") is None
 
 
 def test_config_is_encrypted_and_masked(tmp_path):

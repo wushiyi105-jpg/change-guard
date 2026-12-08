@@ -13,6 +13,9 @@ OUT = ARTIFACTS / "ui"
 
 def main() -> None:
     base_url = os.environ.get("CHANGE_GUARD_BASE_URL", "http://127.0.0.1:8051").rstrip("/")
+    model_url = os.environ.get("FAKE_MODEL_BASE_URL", "http://127.0.0.1:8052/v1").rstrip("/")
+    model_root = model_url[:-3] if model_url.endswith("/v1") else model_url
+    control_url = model_root + "/control"
     fixture = json.loads((ARTIFACTS / "demo.json").read_text(encoding="utf-8"))
     OUT.mkdir(parents=True, exist_ok=True)
     flow: dict = {"screenshots": []}
@@ -66,7 +69,7 @@ def main() -> None:
 
         page.set_viewport_size({"width": 1280, "height": 1100})
         page.goto(base_url + "/ai")
-        page.fill("#base_url", os.environ.get("FAKE_MODEL_BASE_URL", "http://127.0.0.1:8052/v1"))
+        page.fill("#base_url", model_url)
         page.fill("#model", "fake-model")
         page.fill("#api_key", "sk-ci-fake-1234")
         page.click("button[type=submit]")
@@ -84,6 +87,43 @@ def main() -> None:
         assert "已保存" in page.inner_text("body")
         shot(page, "general-1280.png")
 
+        assert page.request.post(control_url + "?mode=empty").status == 200
+        page.goto(flow["review_url"])
+        page.click("form[action$='/ai/preview'] button")
+        page.wait_for_url("**/ai/tasks/ait_*")
+        page.wait_for_load_state("networkidle")
+        flow["invalid_task_url"] = page.url
+        page.click("form[action$='/confirm'] button")
+        page.wait_for_load_state("networkidle")
+        for _ in range(40):
+            invalid_state = page.request.get(flow["invalid_task_url"] + "/state").json()
+            if invalid_state["status"] in {"failed", "succeeded"}:
+                break
+            page.wait_for_timeout(500)
+        else:
+            raise AssertionError("invalid-output task did not finish")
+        assert invalid_state["status"] == "failed", invalid_state
+        assert "实质内容" in invalid_state["error"]
+        assert invalid_state["result"] is None
+        flow["invalid_ai_status"] = invalid_state["status"]
+        flow["invalid_ai_error"] = invalid_state["error"]
+        flow["invalid_ai_calls_used"] = invalid_state["calls_used"]
+        page.reload()
+        page.wait_for_load_state("networkidle")
+        assert "任务错误：" in page.inner_text("body")
+        assert "实质内容" in page.inner_text("body")
+        shot(page, "ai-invalid-empty-1280.png")
+
+        page.goto(flow["review_url"])
+        page.wait_for_load_state("networkidle")
+        assert "正式报告锁定" in page.inner_text("body")
+        assert "模型复核无有效内容" in page.inner_text("body")
+        shot(page, "detail-invalid-empty-1280.png")
+        blocked_empty = page.request.get(flow["review_url"] + "/export")
+        assert blocked_empty.status == 409
+        flow["invalid_export_status"] = blocked_empty.status
+
+        assert page.request.post(control_url + "?mode=ok").status == 200
         page.goto(flow["review_url"])
         page.click("form[action$='/ai/preview'] button")
         page.wait_for_url("**/ai/tasks/ait_*")

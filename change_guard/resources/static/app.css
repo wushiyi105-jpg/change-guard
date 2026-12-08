@@ -177,7 +177,7 @@ button:disabled{opacity:.48;cursor:not-allowed;background:var(--muted);border-co
 .tool-args{font-size:9px;color:var(--muted);word-break:break-all}
 .status-pill{display:inline-block;font-family:var(--mono);font-size:10px;letter-spacing:.06em;padding:5px 8px;border:1px solid currentColor;white-space:nowrap}
 .status-pill.awaiting_confirmation{color:#96651b}.status-pill.queued,.status-pill.running{color:var(--moss)}.status-pill.succeeded{color:var(--moss)}.status-pill.failed{color:var(--rust)}.status-pill.cancelled,.status-pill.interrupted{color:var(--muted)}
-.status-pill.complete{color:var(--moss)}.status-pill.ready_to_start,.status-pill.pending,.status-pill.partial{color:#96651b}.status-pill.unavailable,.status-pill.failed{color:var(--rust)}
+.status-pill.complete{color:var(--moss)}.status-pill.ready_to_start,.status-pill.pending,.status-pill.partial{color:#96651b}.status-pill.unavailable,.status-pill.failed,.status-pill.invalid{color:var(--rust)}
 .ai-review-section{border-top:2px solid var(--ink);padding-top:4vh}
 .ai-review-head{display:flex;justify-content:space-between;gap:24px;align-items:flex-start;margin-bottom:18px}
 .ai-review-head p{max-width:680px;margin:0 0 6px;font-size:12px;color:#44483f}

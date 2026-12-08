@@ -8,6 +8,7 @@ import re
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
 
 FIRST = {
     "judge": [],
@@ -56,7 +57,16 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, {"error": "not found"})
 
     def do_POST(self) -> None:  # noqa: N802 - stdlib hook
-        if self.path not in {"/v1/chat/completions", "/chat/completions"}:
+        parsed = urlparse(self.path)
+        if parsed.path == "/control":
+            mode = parse_qs(parsed.query).get("mode", ["ok"])[0]
+            if mode not in {"ok", "empty"}:
+                self._send(400, {"error": "unsupported mode"})
+                return
+            self.server.mode = mode
+            self._send(200, {"mode": self.server.mode})
+            return
+        if parsed.path not in {"/v1/chat/completions", "/chat/completions"}:
             self._send(404, {"error": "not found"})
             return
         length = int(self.headers.get("Content-Length", "0"))
@@ -70,7 +80,9 @@ class Handler(BaseHTTPRequestHandler):
         delay = float(os.environ.get("FAKE_MODEL_DELAY", "0"))
         if delay:
             time.sleep(delay)
-        if "有界只读工具循环" in text:
+        if getattr(self.server, "mode", "ok") == "empty":
+            content = {"generate": [{}]}
+        elif "有界只读工具循环" in text:
             content = {"action": "finish", "reason": "已有 diff 观察足够，结束工具阶段"}
         elif "工具已执行" in text:
             content = FEEDBACK
@@ -100,6 +112,7 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> None:
     port = int(os.environ.get("FAKE_MODEL_PORT", sys.argv[1] if len(sys.argv) > 1 else "8052"))
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server.mode = os.environ.get("FAKE_MODEL_MODE", "ok")
     print(f"fake model on http://127.0.0.1:{port}/v1", flush=True)
     server.serve_forever()
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1 — 2026-12-08
+
+- Require at least one substantive, non-empty judgment, explanation, or suggestion before a model task can count as complete. Empty suggestion objects, whitespace-only reasons/bodies, and entries whose finding references are all invalid no longer unlock the formal report.
+- Apply the same substantive-content predicate at model-output normalization, in-memory gate evaluation, historical `latest_complete_ai_task` lookup, and export payload validation, so legacy or edge-case succeeded rows cannot bypass the gate.
+- Add synthetic HTTP Web-path coverage: `{"generate":[{}]}` must fail and keep the report locked; a later valid retry on the same review must unlock finalized JSON. UI evidence now captures the invalid-output locked state before the valid retry.
+
 ## 0.3.0 — 2026-12-08
 
 - Make a complete, validated model review a mandatory gate for the formal Markdown/JSON report. Rule findings alone remain reviewable facts but cannot be exported as a finished report.

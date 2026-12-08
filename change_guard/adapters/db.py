@@ -15,6 +15,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Connection, Engine
 
 from change_guard.domain.errors import NotFound
+from change_guard.domain.model_output import has_substantive_review
 from change_guard.domain.records import Review
 from change_guard.paths import MIGRATIONS_DIR
 
@@ -224,7 +225,9 @@ class SQLiteReviewStore:
             """), {"review_id": review_id}).fetchall()
         for row in rows:
             task = self._public_task(row)
-            if task and task.get("result") and not task["result"].get("partial"):
+            if (task and task.get("result")
+                    and not task["result"].get("partial")
+                    and has_substantive_review(task["result"])):
                 return task
         return None
 

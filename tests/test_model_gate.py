@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from change_guard.app.model_gate import build_gate, is_complete, model_review_payload
 
 
@@ -60,6 +62,22 @@ def test_gate_requires_non_partial_success():
     gate = build_gate([partial, complete], True)
     assert gate["report_ready"] is True
     assert gate["state"] == "complete"
+
+
+def test_gate_rejects_success_without_substantive_model_content():
+    empty = _task("succeeded")
+    empty["result"]["judgments"] = []
+    empty["result"]["suggestions"] = [
+        {},
+        {"title": "   ", "detail": "", "checklist": ["不能只靠清单解锁"]},
+    ]
+    assert is_complete(empty) is False
+    gate = build_gate([empty], True)
+    assert gate["report_ready"] is False
+    assert gate["state"] == "invalid"
+    assert "没有给出实质判断、解释或建议" in gate["message"]
+    with pytest.raises(ValueError, match="实质内容"):
+        model_review_payload(empty)
 
 
 def test_model_payload_excludes_key_material_and_carries_validated_results():

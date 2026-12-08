@@ -1,6 +1,6 @@
 # Pages and routes
 
-状态：`0.3.0` 已实现。以下为实际路由合同。
+状态：`0.3.1` 已实现。以下为实际路由合同。
 
 | 路由 | 方法 | 作用 |
 | --- | --- | --- |
@@ -10,7 +10,7 @@
 | `/reviews` | POST | 解析仓库/修订、生成卷宗、303 到详情 |
 | `/reviews/{id}` | GET | diff、影响链、检查清单、逐条意见、模型门禁状态与 AI 任务列表 |
 | `/reviews/{id}/check/{index}` | POST | 切换单项检查状态 |
-| `/reviews/{id}/export` | GET | 仅当有完整成功的模型复核时导出 Markdown/JSON；`?format=json`/`?format=markdown` 显式覆盖；未解锁返回 409 |
+| `/reviews/{id}/export` | GET | 仅当有完整成功且含实质判断、解释或建议的模型复核时导出 Markdown/JSON；`?format=json`/`?format=markdown` 显式覆盖；未解锁返回 409 |
 | `/profile` | GET/POST | 本机显示名与复核角色 |
 | `/general` | GET/POST | 默认导出格式与基线引用 |
 | `/ai` | GET/POST | 模型连接、Key 掩码、版本与指纹；保存不发网络请求 |

@@ -21,6 +21,12 @@ from change_guard.domain.errors import (
     TaskConflict,
     ValidationFailure,
 )
+from change_guard.domain.model_output import (
+    has_substantive_explanation,
+    has_substantive_judgment,
+    has_substantive_review,
+    has_substantive_suggestion,
+)
 from change_guard.domain.ports import ModelPort, SecretPort
 
 MAX_CONTEXT = 14_000
@@ -180,11 +186,15 @@ def normalize_first(content: str, review: dict) -> dict:
         if finding_id not in finding_ids:
             uncertainties.append(f"模型引用了不存在的 finding：{finding_id or '空'}")
             continue
+        reason = _short(item.get("reason"), 500)
+        if not has_substantive_judgment({"finding_id": finding_id, "reason": reason}):
+            uncertainties.append(f"模型对 finding {finding_id} 给出了空理由")
+            continue
         judgments.append({
             "finding_id": finding_id,
             "priority": str(item.get("priority", "medium")) if str(item.get("priority")) in
             {"high", "medium", "low"} else "medium",
-            "reason": _short(item.get("reason"), 500),
+            "reason": reason,
             "evidence": [str(x) for x in item.get("evidence", [])][:4] if isinstance(item.get("evidence"), list) else [],
         })
     explanations = []
@@ -193,34 +203,43 @@ def normalize_first(content: str, review: dict) -> dict:
             line = int(item.get("line", 0))
         except (TypeError, ValueError):
             line = 0
+        path = _short(item.get("path"), 240)
+        why = _short(item.get("why"), 700)
+        if not has_substantive_explanation({"path": path, "why": why}):
+            continue
         explanations.append({
-            "path": _short(item.get("path"), 240),
+            "path": path,
             "line": max(0, line),
-            "why": _short(item.get("why"), 700),
+            "why": why,
             "confidence": str(item.get("confidence", "medium")) if str(item.get("confidence")) in
             {"high", "medium", "low"} else "medium",
         })
     suggestions = []
     for item in _list_of_dicts(data.get("generate"), 4):
         checklist = item.get("checklist", [])
+        title = _short(item.get("title"), 160)
+        detail = _short(item.get("detail"), 900)
+        if not has_substantive_suggestion({"title": title, "detail": detail}):
+            continue
         suggestions.append({
-            "title": _short(item.get("title"), 160),
-            "detail": _short(item.get("detail"), 900),
+            "title": title,
+            "detail": detail,
             "checklist": [str(x)[:240] for x in checklist][:5] if isinstance(checklist, list) else [],
         })
     tool_plan = []
     for item in _list_of_dicts(data.get("tool_plan"), 3):
         args = item.get("args") if isinstance(item.get("args"), dict) else {}
         tool_plan.append({"tool": _short(item.get("tool"), 40), "args": args})
-    if not judgments and not explanations and not suggestions:
-        raise ModelFailure("模型没有给出可用的判断、解释或建议")
-    return {
+    normalized = {
         "judgments": judgments,
         "explanations": explanations,
         "suggestions": suggestions,
         "tool_plan": tool_plan,
         "uncertainties": uncertainties,
     }
+    if not has_substantive_review(normalized):
+        raise ModelFailure("模型没有给出有实质内容的判断、解释或建议")
+    return normalized
 
 
 def normalize_feedback(content: str) -> dict:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from change_guard.domain.model_output import has_substantive_review
+
 
 def _result(task: dict | None) -> dict:
     if not task:
@@ -15,14 +17,16 @@ def is_complete(task: dict | None) -> bool:
         and task.get("status") == "succeeded"
         and _result(task)
         and not _result(task).get("partial")
+        and has_substantive_review(_result(task))
     )
 
 
 def model_review_payload(task: dict) -> dict:
     """Only expose the validated, user-facing result; never key material."""
     result = _result(task)
-    if task.get("status") != "succeeded" or not result:
-        raise ValueError("正式报告需要一次已成功的模型复核任务")
+    if (task.get("status") != "succeeded" or not result
+            or not has_substantive_review(result)):
+        raise ValueError("正式报告需要一次已成功且包含实质内容的模型复核任务")
     return {
         "task_id": task["id"],
         "review_id": task["review_id"],
@@ -66,8 +70,13 @@ def build_gate(tasks: list[dict], model_configured: bool, complete: dict | None 
         state, label = "pending", "模型复核未完成"
         message = "模型复核仍在等待确认、排队或运行；正式报告锁定，规则事实只作确定性底稿。"
     elif latest and latest.get("status") == "succeeded":
-        state, label = "partial", "模型复核部分完成"
-        message = "最近一次模型复核只完成了一部分；正式报告锁定，请重新预览并完成一次完整复核。"
+        if _result(latest).get("partial"):
+            state, label = "partial", "模型复核部分完成"
+            message = "最近一次模型复核只完成了一部分；正式报告锁定，请重新预览并完成一次完整复核。"
+        else:
+            state, label = "invalid", "模型复核无有效内容"
+            message = ("最近一次模型复核没有给出实质判断、解释或建议；正式报告锁定，"
+                       "请重新预览并完成一次完整复核。")
     elif latest:
         state, label = "failed", "模型复核失败"
         message = f"最近一次模型复核是 {latest.get('status')}；正式报告锁定，可恢复或重新预览。"
