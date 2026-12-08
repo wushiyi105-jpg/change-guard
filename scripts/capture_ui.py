@@ -117,7 +117,8 @@ def main() -> None:
         page.goto(flow["review_url"])
         page.wait_for_load_state("networkidle")
         assert "正式报告锁定" in page.inner_text("body")
-        assert "模型复核无有效内容" in page.inner_text("body")
+        assert "模型复核失败" in page.inner_text("body")
+        assert "实质内容" in page.inner_text("body")
         shot(page, "detail-invalid-empty-1280.png")
         blocked_empty = page.request.get(flow["review_url"] + "/export")
         assert blocked_empty.status == 409
