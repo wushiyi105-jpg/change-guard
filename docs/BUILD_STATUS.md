@@ -1,6 +1,6 @@
 # Build status
 
-版本：`0.3.1`（CG-MC1 空输出门禁修复）。状态：**本地 Ruff/语法编译与源码路径复核已完成；同 SHA 远端 CI 待跑。0.3.0 的 CI `48077314115` 与历史 0.2.2 证据继续保留，不移动旧 tag，不写成整组已验收。**
+版本：`0.3.1`（CG-MC1 空输出门禁修复）。状态：**实现与证据脚本提交 `58a29f0e7db8217068faf036d3a110b244fed53e` 的同 SHA 远端 CI `48095143525` 三个 job 全 success；JUnit 两版各 40 例零失败；UI 19 PNG + `ui-flow.json` + `review-export.md`，空输出失败/锁定后同评审合法重试解锁；wheel 0.3.1 在源码目录外构建、安装并启动成功。本文档回写不改变实现。0.3.0 的 CI `48078884505` 与历史 0.2.2 证据继续保留，不移动旧 tag，不写成整组已验收。**
 
 ## 0.3.1 CG-MC1 空输出门禁（本轮）
 
@@ -12,8 +12,17 @@
 | 测试 | 单测覆盖 `{"generate":[{}]}`、空白标题/正文/理由、全部无效引用与合法“未发现新增风险”依据；合成 HTTP Web 路径覆盖空输出失败、导出 409、同评审合法重试后 finalized JSON |
 | UI 证据 | 新增空输出失败页与卷宗“模型复核无有效内容”锁定页截图；随后同评审合法重试解锁 |
 
-- 本地只做 Ruff、`compileall` 与源码路径复核；按约束不跑本机项目 pytest/E2E。
-- 正式结果以同 SHA 远端 CI 的 JUnit、UI 与 wheel 证据为准。
+### 0.3.1 同 SHA CI
+
+- 实现与证据脚本提交：`58a29f0e7db8217068faf036d3a110b244fed53e`
+- CI：<https://github.com/wushiyi105-jpg/change-guard/actions/runs/48095143525>，`source-map (3.10)`、`source-map (3.12)`、`ui-evidence` 全 success。
+- JUnit：Python 3.10 与 3.12 各 40 例、0 failures / 0 errors / 0 skipped。
+- UI：19 PNG + `ui-flow.json` + `review-export.md`；空输出任务 `failed`，错误为“模型没有给出有实质内容的判断、解释或建议”，导出 409；同评审合法重试 `succeeded`，正式 Markdown 导出 200（3,571 B）。
+- wheel：两个 source-map job 均构建 `change_guard-0.3.1-py3-none-any.whl`，在源码目录外安装并启动 `change-guard-web`；迁移往返与真实 Web 健康检查步骤 success。
+- 首次 run `48094276789` 的 UI job 只因证据脚本断言写错失败：非法任务实际是 `failed`，页面标签为“模型复核失败”，脚本误断言“模型复核无有效内容”。该断言在 `58a29f0` 修正；门禁实现未因此改动，最终 run 全绿。
+
+- 本地只做 Ruff、`compileall`、直接门禁逻辑 smoke 与源码路径复核；按约束不跑本机项目 pytest/E2E。
+- 正式结果以同 SHA 远端 CI 的 JUnit、UI 与 wheel 步骤证据为准。
 
 ## 0.3.0 同 SHA CI
 
